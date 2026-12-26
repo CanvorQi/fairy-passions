@@ -1,6 +1,8 @@
 // Turns the world into meshes and textures: terrain, trees, rocks, ruins, flowers, grass and wings.
 import { add, clamp, cross, lerp, norm, rng, scale, smooth, sub } from './math.js';
 import { HALF, N, SIZE, noise } from './world.js';
+import { drawTown, pieces, sailMesh, townMesh } from './town.js';
+import { MILL } from './places.js';
 
 const PROP = [3, 3, 2, 4], { sin, cos, PI } = Math;
 
@@ -190,6 +192,9 @@ export function buildScenery(r, world, tufts) {
   m.flowers = [0, 1, 2, 3].map(k => r.mesh({ data: flower(k), layout: PROP, instances: world.flowers.filter(o => o.kind === k).flatMap(o => [o.x, o.y, o.z, o.scale, o.turn, 1, 1, 1]) }));
   m.ruins = r.mesh({ data: ruins(world), layout: PROP, instances: [0, 0, 0, 1, 0, 1, 1, 1] });
   m.crystals = r.mesh({ data: crystal(), layout: PROP, instances: [0, 0, 0, 1, 0, 1, 1, 1] });
+  m.town = r.mesh({ data: townMesh(world), layout: PROP, instances: [0, 0, 0, 1, 0, 1, 1, 1] });
+  m.sails = r.mesh({ data: sailMesh(), layout: PROP, instances: [MILL.x + sin(MILL.turn) * 3.5, world.height(MILL.x, MILL.z) + MILL.h + 0.95, MILL.z + cos(MILL.turn) * 3.5, 1, MILL.turn, 1, 1, 1] });
+  m.pieces = Object.fromEntries(Object.entries(pieces()).map(([k, data]) => [k, r.mesh({ data, layout: PROP, instances: [0, 0, 0, 1, 0, 1, 1, 1] })]));
   m.wings = r.mesh({ data: wingMesh(), layout: [3, 3, 2] });
   m.water = r.mesh({ data: [-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1].flatMap((v, i, a) => (i % 2 ? [] : [v * 900, 0, -a[i + 1] * 900])), layout: [3] });
   const strip = [], NU = 56, NV = 5;
@@ -223,5 +228,6 @@ export function drawMap(world) {
   // Trees and paths as small marks
   c.lineWidth = 1;
   for (const t of world.trees) { c.fillStyle = t.kind === 'blossom' ? '#e79bb0' : t.kind === 'pine' ? '#3f7a58' : '#5f9444'; c.beginPath(); c.arc(t.x + HALF, t.z + HALF, 1.5 * t.scale, 0, 7); c.fill(); }
+  drawTown(c, HALF);
   return canvas;
 }

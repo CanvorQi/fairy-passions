@@ -145,7 +145,11 @@ export class Actor {
     KEYS.forEach((n, i) => { P[n] = lerp(sum[i] / total, land[i], crouch); });
     // An attack or gesture on top of that
     const act = s.act;
-    if (act) { this.clip = act; this.clipPose = clip(act.name, clamp(act.t)); }
+    if (act) {
+      if (s.calm && act.name !== this.clip?.name) { this.before = this.clipPose; this.change = 0; }
+      this.clip = act; const next = clip(act.name, clamp(act.t));
+      this.change = Math.min(1, (this.change ?? 1) + dt * 3); this.clipPose = s.calm && this.before && this.change < 1 ? next.map((v, i) => lerp(this.before[i], v, smooth(0, 1, this.change))) : next;
+    }
     this.acting = lerp(this.acting || 0, act ? 1 : 0, ease(act ? 26 : 11, dt));
     if (!act && this.acting < 0.01) this.acting = 0;
     if (this.acting) KEYS.forEach((n, i) => { if (!this.clip.upper || UPPER[i]) P[n] = lerp(P[n], this.clipPose[i], this.acting); });

@@ -18,6 +18,13 @@ float shadowAt(vec3 p) {
 }
 float cloudShade(vec3 p) { return 1.0 - 0.35 * smoothstep(0.52, 0.7, texture(uNoise, p.xz * 0.0021 + uTime * 0.0012).r) * (1.0 - uNight); }
 vec3 ambient(vec3 n) { return mix(uGndCol, uSkyCol, n.y * 0.5 + 0.5); }
+uniform vec4 uLamps[8]; // the nearest lamps: place and strength
+vec3 lamps(vec3 p, vec3 n) {
+  if (uNight < 0.02) return vec3(0.0);
+  float s = 0.0;
+  for (int i = 0; i < 8; i++) if (uLamps[i].w > 0.0) { vec3 d = uLamps[i].xyz - p; float q = dot(d, d); if (q < 260.0) s += uLamps[i].w * (max(dot(n, d) / sqrt(q + 0.01), 0.0) * 0.75 + 0.25) / (1.0 + q * 0.13) * smoothstep(260.0, 60.0, q); }
+  return vec3(1.55, 0.86, 0.38) * s * uNight;
+}
 vec3 fog(vec3 c, vec3 p) {
   vec3 d = p - uEye; float l = length(d), f = 1.0 - exp(-pow(l / uFar, 1.6)), s = pow(max(dot(d / l, uSun), 0.0), 6.0);
   return mix(c, uFogCol + uSunCol * s * 0.16, f * 0.94);
@@ -36,6 +43,15 @@ void main() {
   float big = texture(uNoise, vP.xz * 0.013).r, fine = texture(uNoise, vP.xz * 0.11).g, tiny = texture(uNoise, vP.xz * 0.47).b;
   vec3 g = texture(uGround, uv + (vec2(fine, tiny) - 0.5) * 0.0035).rgb;
   g *= 0.86 + 0.18 * fine + 0.12 * tiny;
+  // The square of Weathervale: rings of cobbles around the fountain
+  vec2 sq = vP.xz - vec2(-36.0, 90.0); float ring = length(sq), soft = fwidth(ring) * 1.5 + 0.03;
+  if (ring < 12.6) {
+    float row = floor(ring / 0.62), count = max(6.0, floor((row + 0.5) * 0.62 * 6.2832 / 0.95)), turn = (atan(sq.y, sq.x) / 6.2832 + 0.5) * count + row * 0.37, one = fract(sin(row * 41.3 + mod(floor(turn), count) * 17.7) * 4375.5);
+    vec2 q = vec2(abs(fract(ring / 0.62) - 0.5) * 0.62, abs(fract(turn) - 0.5) * (row + 0.5) * 0.62 * 6.2832 / count);
+    float gap = max(q.x - 0.27, q.y - (row + 0.5) * 0.62 * 3.1416 / count + 0.04), fade = 1.0 - smoothstep(0.1, 0.45, fwidth(ring)), worn = smoothstep(12.2 - fine * 1.8, 10.8 - fine * 1.8, ring);
+    vec3 cobble = mix(vec3(0.6, 0.57, 0.52), vec3(0.76, 0.72, 0.64), one) * (0.88 + 0.2 * tiny); if (row == 7.0 || row == 14.0) cobble *= vec3(0.74, 0.8, 0.86);
+    g = mix(g, mix(mix(vec3(0.66, 0.63, 0.56), cobble, fade), vec3(0.44, 0.47, 0.36), smoothstep(-soft, soft, gap) * 0.8 * fade), worn);
+  }
   // Cliffs: tilted strata, cracks and a lighter worn top
   vec2 side = abs(n.x) > abs(n.z) ? vP.zy : vP.xy;
   float layer = texture(uNoise, vec2(side.x * 0.012, side.y * 0.085 + big * 0.25)).r, crack = texture(uNoise, side * vec2(0.09, 0.035)).g, grain = texture(uNoise, side * 0.31).b;
@@ -47,7 +63,7 @@ void main() {
   vec3 c = lin(mix(g, rock, steep));
   float wet = 1.0 - smoothstep(0.05, 0.5, vP.y); c *= 1.0 - wet * 0.35;
   float lit = smoothstep(0.0, 0.55, dot(bump, uSun)) * shadowAt(vP + n * 0.09) * cloudShade(vP);
-  c *= uSunCol * lit + ambient(bump);
+  c *= uSunCol * lit + ambient(bump) + lamps(vP, bump);
   if (vP.y < 0.4) { float w = texture(uNoise, vP.xz * 0.12 + uTime * 0.02).r - texture(uNoise, vP.xz * 0.13 - uTime * 0.018).r; c += uSunCol * smoothstep(0.06, 0.0, abs(w)) * 0.12 * smoothstep(0.3, -0.6, vP.y) * lit; }
   o = vec4(fog(c, vP), 1.0);
 }`],
@@ -56,13 +72,14 @@ void main() {
   prop: [HEAD + `
 layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNor; layout(location=2) in vec2 aUv; layout(location=3) in vec4 aCol;
 layout(location=6) in vec4 iA; layout(location=7) in vec4 iB;
-uniform mat4 uView; uniform float uTime; uniform vec3 uPlayer;
+uniform mat4 uView; uniform float uTime, uSpin, uBreeze; uniform vec3 uPlayer;
 out vec3 vP, vN, vC; out vec2 vUv; flat out float vK; out float vH;
 void main() {
   float s = sin(iB.x), c = cos(iB.x); mat3 r = mat3(c, 0, -s, 0, 1, 0, s, 0, c);
-  vec3 p = r * aPos * iA.w + iA.xyz; vN = r * aNor; vC = aCol.rgb * mix(vec3(1), iB.yzw, step(0.5, aCol.a)); vUv = aUv; vK = aCol.a; vH = aPos.y;
-  if (aCol.a > 0.5 && aCol.a < 1.5) { float w = sin(uTime * 1.3 + p.x * 0.35 + p.z * 0.25); p += vec3(0.07, 0.02, 0.05) * w + vec3(0.025, 0.03, -0.02) * sin(uTime * 3.7 + p.y * 2.0 + p.x * 3.0); }
-  if (aCol.a > 2.5) { p.xz += aPos.y * vec2(0.16, 0.1) * sin(uTime * 1.9 + iA.x * 0.6 + iA.z * 0.4); vec2 d = p.xz - uPlayer.xz; p.xz += normalize(d + 0.001) * max(0.0, 0.6 - length(d)) * aPos.y * step(abs(p.y - uPlayer.y), 1.5); }
+  vec3 a = aPos, m = aNor; if (aUv.x > 8.5) { float q = sin(uSpin), k = cos(uSpin); mat2 t = mat2(k, q, -q, k); a.xy = t * a.xy; m.xy = t * m.xy; } // sails
+  vec3 p = r * a * iA.w + iA.xyz; vN = r * m; vC = aCol.rgb * mix(vec3(1), iB.yzw, step(0.5, aCol.a)); vUv = aUv; vK = aCol.a; vH = aPos.y;
+  if (aCol.a > 0.5 && aCol.a < 1.5) { float w = sin(uTime * 1.3 + p.x * 0.35 + p.z * 0.25); p += (vec3(0.07, 0.02, 0.05) * w + vec3(0.025, 0.03, -0.02) * sin(uTime * 3.7 + p.y * 2.0 + p.x * 3.0)) * uBreeze; }
+  if (aCol.a > 2.5 && aCol.a < 3.5) { p.xz += aPos.y * vec2(0.16, 0.1) * sin(uTime * 1.9 + iA.x * 0.6 + iA.z * 0.4); vec2 d = p.xz - uPlayer.xz; p.xz += normalize(d + 0.001) * max(0.0, 0.6 - length(d)) * aPos.y * step(abs(p.y - uPlayer.y), 1.5); }
   vP = p; gl_Position = uView * vec4(p, 1.0);
 }`, HEAD + LIGHT + `
 in vec3 vP, vN, vC; in vec2 vUv; flat in float vK; in float vH; out vec4 o; uniform sampler2D uLeaf;
@@ -73,12 +90,14 @@ void main() {
   o = vec4(1);
 #else
   else if (vK < 0.5) { float a = texture(uNoise, vP.xz * 0.21 + vP.y * 0.17).g, b = texture(uNoise, vP.xy * 0.6 + vP.z * 0.4).b; c *= 0.76 + a * 0.3 + b * 0.22; c = mix(c, vec3(0.42, 0.56, 0.3), smoothstep(0.55, 0.95, n.y + (a - 0.5) * 0.9) * 0.45); }
+  else if (vK > 4.5) c *= 0.84 + 0.2 * texture(uNoise, vP.xz * 0.31 + vP.y * 0.23).g + 0.1 * texture(uNoise, vP.xy * 0.9 + vP.z * 0.7).b;
   c = lin(c);
   float d = dot(n, uSun), lit = leaf > 0.5 ? smoothstep(-0.35, 0.5, d) : smoothstep(0.0, 0.4, d);
   lit *= shadowAt(vP + (leaf > 0.5 ? uSun * 0.7 : n * 0.07)) * cloudShade(vP);
-  vec3 l = uSunCol * lit + ambient(n);
+  vec3 l = uSunCol * lit + ambient(n) + lamps(vP, n);
   if (leaf > 0.5) l += uSunCol * pow(max(dot(normalize(vP - uEye), uSun), 0.0), 4.0) * 0.5 * lit;
-  c = vK > 1.5 && vK < 2.5 ? c * 2.6 : c * l;
+  vec3 pane = lin(vec3(0.2, 0.3, 0.36)) * l + uTopCol * 0.35 * pow(1.0 - abs(dot(n, normalize(uEye - vP))), 2.0) + c * uNight * 1.7;
+  c = vK > 1.5 && vK < 2.5 ? c * 2.6 : vK > 3.5 && vK < 4.5 ? pane : c * l;
   o = vec4(fog(c, vP), 1.0);
 #endif
 }`],
@@ -86,7 +105,7 @@ void main() {
   // Tufts live on a grid that wraps around the camera; height and density come from textures
   grass: [HEAD + `
 layout(location=0) in vec3 aPos; layout(location=6) in vec4 iA;
-uniform mat4 uView; uniform sampler2D uHeight, uGround; uniform vec3 uPlayer, uCentre; uniform float uRange, uSize;
+uniform mat4 uView; uniform sampler2D uHeight, uGround; uniform vec3 uPlayer, uCentre; uniform float uRange, uSize, uBreeze;
 ` + LIGHT + `
 out vec3 vC, vP;
 float heightAt(vec2 p) { p += uSize * 0.5; ivec2 i = ivec2(floor(p)); vec2 f = fract(p); float a = texelFetch(uHeight, i, 0).r, b = texelFetch(uHeight, i + ivec2(1, 0), 0).r, c = texelFetch(uHeight, i + ivec2(0, 1), 0).r, d = texelFetch(uHeight, i + ivec2(1, 1), 0).r; return f.x + f.y < 1.0 ? a + (b - a) * f.x + (c - a) * f.y : d + (c - d) * (1.0 - f.x) + (b - d) * (1.0 - f.y); }
@@ -99,7 +118,7 @@ void main() {
   float a = iA.w * 6.283, h = aPos.y * (0.26 + 0.34 * iA.z + 0.22 * texture(uNoise, b * 0.02).r) * keep;
   vec2 q = mat2(cos(a), sin(a), -sin(a), cos(a)) * aPos.xz;
   float gust = texture(uNoise, b * 0.011 - uTime * vec2(0.035, 0.022)).r;
-  vec2 bend = vec2(0.9, 0.55) * (gust - 0.38) * 1.5 + 0.12 * vec2(sin(uTime * 2.6 + b.x * 1.7), cos(uTime * 2.2 + b.y * 1.9));
+  vec2 bend = vec2(0.9, 0.55) * (gust - 0.38) * 1.5 + 0.12 * vec2(sin(uTime * 2.6 + b.x * 1.7), cos(uTime * 2.2 + b.y * 1.9)); bend *= uBreeze;
   vec3 p = vec3(b.x + q.x, heightAt(b + q * 0.5), b.y + q.y);
   vec2 d = p.xz - uPlayer.xz; float near = max(0.0, 0.75 - length(d)) * step(abs(p.y - uPlayer.y), 0.8);
   bend += normalize(d + 0.001) * near * 2.4;
@@ -107,7 +126,7 @@ void main() {
   float lit = shadowAt(p + vec3(0, 0.12, 0)) * cloudShade(p) * smoothstep(0.0, 0.55, uSun.y);
   vec3 c = lin(g.rgb * mix(vec3(0.8, 0.86, 0.8), vec3(1.06, 1.05, 0.95), aPos.y)) * (1.0 + (gust - 0.4) * 0.7 * aPos.y);
   vec3 view = normalize(p - uEye);
-  vC = c * (uSunCol * lit * (1.0 + aPos.y * 0.75 * pow(max(dot(view, uSun), 0.0), 3.0)) + ambient(vec3(0, 1, 0)));
+  vC = c * (uSunCol * lit * (1.0 + aPos.y * 0.75 * pow(max(dot(view, uSun), 0.0), 3.0)) + ambient(vec3(0, 1, 0)) + lamps(p, vec3(0, 1, 0)));
   vP = p; gl_Position = uView * vec4(p, 1.0);
 }`, HEAD + LIGHT + `
 in vec3 vC, vP; out vec4 o;

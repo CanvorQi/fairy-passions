@@ -34,7 +34,7 @@ export function reach(f, c, d, off = 0, max = 0.4) {
 export const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
 
 export class Sculpt {
-  constructor() { this.v = []; this.i = []; }
+  constructor() { this.v = []; this.i = []; this.coarse = 1; }
   get count() { return this.v.length / VERTEX; }
   finish() { return { data: new Float32Array(this.v), index: new Uint32Array(this.i) }; }
 
@@ -58,6 +58,7 @@ export class Sculpt {
 
   // Naive surface nets over a box
   solid(f, lo, hi, cell, { color, mat = MAT.SKIN, w, normal }) {
+    cell *= this.coarse;
     const start = this.i.length;
     const N = [0, 1, 2].map(k => Math.ceil((hi[k] - lo[k]) / cell) + 1), [nx, ny, nz] = N;
     const at = (x, y, z) => x + nx * (y + ny * z), val = new Float32Array(nx * ny * nz);

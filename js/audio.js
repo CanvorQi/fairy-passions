@@ -110,6 +110,8 @@ export class Audio {
   whoosh(v = 0.16) { this.puff(0.4, v, 'bandpass', 700); }
   splash() { this.puff(0.7, 0.3, 'bandpass', 800); this.puff(0.4, 0.12, 'highpass', 3000); }
   wings() { this.puff(0.5, 0.18, 'bandpass', 1300); this.beep([1175, 1480, 1760], 0.06, 0.03, 'sine'); }
+  coin() { this.beep([1568, 2093], 0.045, 0.035, 'triangle'); }
+  cluck() { this.beep([620, 540, 700], 0.05, 0.05, 'square'); }
   tick() { this.beep([1320], 0.05, 0.04, 'sine'); }
   chime(n = 0) { const k = 2 ** (n / 12); this.beep([587, 740, 880, 1175, 1480].map(f => f * k), 0.09, 0.09, 'sine'); }
   slide(type, a, b, len, vol) {

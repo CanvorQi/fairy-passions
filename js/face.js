@@ -12,6 +12,7 @@ function paint(look, open) {
   const c = canvas.getContext('2d');
   c.translate(FACE / 2, FACE / 2); c.scale(PX, -PX);
   c.lineCap = c.lineJoin = 'round';
+  const wing = 1 - (look.plain || 0); // how far the lashes sweep out
   const line = (w, color, ...pts) => {
     c.strokeStyle = color; c.lineWidth = w; c.beginPath(); c.moveTo(...pts[0]);
     for (const p of pts.slice(1)) c.bezierCurveTo(...p);
@@ -75,12 +76,12 @@ function paint(look, open) {
     const y = v => (open > 0 ? lid(v) : v * -0.36 - 0.36), low = open > 0 ? 0 : 0.06;
     c.moveTo(-1.02, y(-0.34));
     c.bezierCurveTo(-0.76, y(0.62), -0.32, y(1.02) + 0.05, 0.12, y(1.0) + 0.1);
-    c.bezierCurveTo(0.6, y(0.98) + 0.1, 0.94, y(0.66) + 0.06, 1.34, y(0.52) + (open > 0 ? 0.08 : -0.1));
-    c.bezierCurveTo(1.2, y(0.32), 1.12, y(0.16), 1.03, y(-0.06) - low);
+    c.bezierCurveTo(0.6, y(0.98) + 0.1, 0.94, y(0.66) + 0.06, 1.06 + 0.28 * wing, y(0.52) + (open > 0 ? 0.08 : -0.1));
+    c.bezierCurveTo(1.05 + 0.15 * wing, y(0.32), 1.04 + 0.08 * wing, y(0.16), 1.03, y(-0.06) - low);
     c.bezierCurveTo(0.86, y(0.5), 0.52, y(0.8) - 0.03, 0.12, y(0.84) - 0.02 - low);
     c.bezierCurveTo(-0.3, y(0.86), -0.7, y(0.5), -1.02, y(-0.34));
     c.fill();
-    for (const [x0, y0, x1, y1] of [[0.98, 0.3, 1.42, 0.2], [0.72, 0.72, 1.2, 0.98], [0.42, 0.88, 0.72, 1.2]]) {
+    if (wing > 0.6) for (const [x0, y0, x1, y1] of [[0.98, 0.3, 1.42, 0.2], [0.72, 0.72, 1.2, 0.98], [0.42, 0.88, 0.72, 1.2]]) {
       c.beginPath(); c.moveTo(x0 - 0.12, y(y0) + 0.08); c.quadraticCurveTo((x0 + x1) / 2, y(y0) + 0.05, x1, open > 0 ? lid(y1) : y(y1) - 0.12); c.quadraticCurveTo((x0 + x1) / 2, y(y0) - 0.08, x0, y(y0) - 0.12); c.fill();
     }
     // Crease above the eye
@@ -90,7 +91,13 @@ function paint(look, open) {
     c.fillStyle = look.brow; c.beginPath();
     c.moveTo(s * 0.0165, 0.0212); c.bezierCurveTo(s * 0.026, 0.0262, s * 0.04, 0.0286, s * 0.0555, 0.0212);
     c.bezierCurveTo(s * 0.042, 0.0262, s * 0.028, 0.0234, s * 0.0172, 0.0186); c.closePath(); c.fill();
+    if (look.heavy) line(0.0016 * look.heavy, look.brow, [s * 0.019, 0.0212], [s * 0.029, 0.0252, s * 0.041, 0.0268, s * 0.0525, 0.0215]);
+    if (look.lines) { // laughter and weather
+      for (const k of [0, 1, 2]) line(0.0006, look.crease, [s * 0.0565, -0.0055 - k * 0.0035], [s * 0.059, -0.0055 - k * 0.0045, s * 0.061, -0.005 - k * 0.0055, s * (0.063 + k * 0.0005), -0.004 - k * 0.0062]);
+      line(0.0008, look.crease, [s * 0.0165, -0.041], [s * 0.021, -0.046, s * 0.0235, -0.052, s * 0.0235, -0.0585]); line(0.0007, look.crease, [s * 0.02, -0.0295], [s * 0.027, -0.0335, s * 0.036, -0.0345, s * 0.045, -0.032]);
+    }
   }
+  if (look.lines > 1) for (const y of [0.041, 0.048]) line(0.0007, look.crease, [-0.03, y], [-0.012, y + 0.0025, 0.012, y - 0.0015, 0.03, y + 0.001]);
   if (look.freckles) for (let k = 0; k < 26; k++) { const x = (k % 13 - 6) * 0.0068 + Math.sin(k * 7.3) * 0.0022, y = -0.031 - (k > 12 ? 0.006 : 0) + Math.sin(k * 4.1) * 0.0028; glow(x, y, 0.0011, 0.0011, look.freckles, 0.75); }
   // Nose: a small shadow and a light on the tip
   glow(0.0035, -0.039, 0.0052, 0.0028, look.crease.slice(0, 7), 0.65);

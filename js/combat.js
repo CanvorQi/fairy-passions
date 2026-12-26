@@ -3,6 +3,7 @@
 import { clamp, ease, lerp, rng, wrapAngle } from './math.js';
 import { CAST, IDS } from './cast.js';
 import { BURSTS, MOVES, SKILLS } from './moves.js';
+import { GRADE_GAIN } from './items.js';
 
 export const KINDS = {
   bramble: { name: 'Bramblekin', hp: 420, attack: 46, defence: 20, speed: 3.6, r: 0.42, tall: 1.05, poise: 1, xp: 22, sight: 15, weak: 'Ember', aura: 'Bloom' },
@@ -27,10 +28,11 @@ export const needed = level => 60 + level * 45;
 const near = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 export class Combat {
-  constructor(world, seed = 77) { this.world = world; this.rand = rng(seed); this.events = []; this.restart(); }
+  constructor(world, seed = 77) { this.world = world; this.rand = rng(seed); this.events = []; this.marks = []; this.havens = []; this.restart(); }
 
   restart(save = {}) {
-    Object.assign(this, { level: clamp(save.level || 1, 1, MAX_LEVEL), xp: Math.max(0, save.xp || 0), shots: [], zones: [], act: null, step: 0, buffer: 0, hold: 0, holding: false, aim: 0, sinceAct: 9, swapWait: 0, safe: 0, slow: 0, infused: 0, dashAct: 0, danger: 0, armed: 0, target: null, plunging: false });
+    Object.assign(this, { level: clamp(save.level || 1, 1, MAX_LEVEL), xp: Math.max(0, save.xp || 0), shots: [], zones: [], act: null, step: 0, buffer: 0, hold: 0, holding: false, aim: 0, sinceAct: 9, swapWait: 0, safe: 0, slow: 0, infused: 0, dashAct: 0, danger: 0, armed: 0, target: null, plunging: false, grades: {}, boost: {} });
+    for (const id of IDS) this.grades[id] = clamp(Math.floor(save.grades?.[id] || 0), 0, 6);
     const ids = IDS.filter(i => (save.party || ['liora']).includes(i)), active = ids.includes(save.active) ? save.active : ids[0];
     this.party = ids.map(id => { const m = { id, max: this.maxHp(id), energy: 0, skill: 0, burst: 0 }; m.hp = clamp((save.health?.[id] ?? 1), 0, 1) * m.max; return m; });
     this.active = this.party.findIndex(m => m.id === active);
@@ -39,13 +41,14 @@ export class Combat {
     this.enemies = []; this.camps = CAMPS.map(([x, z, level, kinds], i) => ({ i, x, z, level, kinds, wait: 0 }));
     this.camps.forEach(c => this.populate(c));
   }
-  saved() { return { level: this.level, xp: this.xp, party: this.party.map(m => m.id), active: this.me.id, health: Object.fromEntries(this.party.map(m => [m.id, m.hp / m.max])) }; }
+  saved() { return { level: this.level, xp: this.xp, party: this.party.map(m => m.id), active: this.me.id, health: Object.fromEntries(this.party.map(m => [m.id, m.hp / m.max])), grades: { ...this.grades } }; }
 
   get me() { return this.party[this.active]; }
   get who() { return CAST[this.me.id]; }
   grow() { return 1 + (this.level - 1) * 0.09; }
   maxHp(id) { return Math.round(CAST[id].hp * this.grow()); }
-  attackOf(id) { return CAST[id].attack * this.grow(); }
+  attackOf(id) { return CAST[id].attack * this.grow() * (1 + this.grades[id] * GRADE_GAIN) * (1 + (this.boost.attack?.by || 0)); }
+  defenceOf(id) { return CAST[id].defence * this.grow() * (1 + (this.boost.defence?.by || 0)); }
   emit(type, o = {}) { this.events.push({ type, ...o }); }
 
   join(id) { if (this.party.some(m => m.id === id)) return; const max = this.maxHp(id), on = this.me.id; this.party.push({ id, max, hp: max, energy: 0, skill: 0, burst: 0 }); this.party.sort((a, b) => IDS.indexOf(a.id) - IDS.indexOf(b.id)); this.active = this.party.findIndex(m => m.id === on); }
@@ -95,13 +98,24 @@ export class Combat {
   kill(e) {
     const K = KINDS[e.kind]; e.state = 'dead'; e.t = 0; e.hp = 0;
     this.charge(9); this.emit('die', { x: e.x, y: e.y + K.tall / 2, z: e.z, kind: e.kind });
-    this.xp += Math.round(K.xp * (1 + (e.level - 1) * 0.25));
+    this.gain(Math.round(K.xp * (1 + (e.level - 1) * 0.25)));
+    if (this.enemies.every(o => o.camp !== e.camp || o.state === 'dead')) { e.camp.wait = RESPAWN; this.emit('clear', { x: e.camp.x, z: e.camp.z }); }
+  }
+  gain(xp) {
+    this.xp += xp;
     while (this.level < MAX_LEVEL && this.xp >= needed(this.level)) {
       this.xp -= needed(this.level); this.level++;
       for (const m of this.party) { const max = this.maxHp(m.id); if (m.hp > 0) m.hp = Math.min(max, m.hp + max - m.max + max * 0.25); m.max = max; }
       this.emit('level', { level: this.level });
     }
-    if (this.enemies.every(o => o.camp !== e.camp || o.state === 'dead')) { e.camp.wait = RESPAWN; this.emit('clear', { x: e.camp.x, z: e.camp.z }); }
+  }
+  // Food: { heal, all, revive, boost, by, time }. False if it would change nothing
+  eat(use, id) {
+    const m = this.party.find(q => q.id === id);
+    if (use.boost) { this.boost[use.boost] = { by: use.by, left: use.time }; return true; }
+    if (use.revive) { if (!m || m.hp > 0) return false; m.hp = Math.round(m.max * use.revive); return true; }
+    const who = (use.all ? this.party : [m]).filter(q => q && q.hp > 0 && q.hp < q.max); if (!who.length) return false;
+    this.heal(use.heal, who); return true;
   }
 
   // An element on an enemy waits for a second one
@@ -134,6 +148,7 @@ export class Combat {
       if (d - K.r > reach || (d > K.r + 0.5 && a - Math.asin(Math.min(1, K.r / d)) > arc / 2) || (y != null && Math.abs(e.y + K.tall / 2 - y - 0.9) > 2.6)) continue;
       this.strike(e, { from: [x, z], ...o }); n++;
     }
+    for (const m of this.marks) { const d = Math.hypot(m.x - x, m.z - z), a = Math.abs(wrapAngle(Math.atan2(m.x - x, m.z - z) - yaw)); if (d - m.r <= reach && (d < m.r + 0.8 || a < arc / 2 + 0.3)) this.emit('mark', { id: m.id, el: o.el || 'Physical' }); }
     return n;
   }
   nearest(p, max, yaw = null) {
@@ -149,7 +164,7 @@ export class Combat {
   hurt(p, amount, from, blow = 4) {
     if (this.safe > 0 || !this.me.hp) return false;
     if (p.dash > 0) { if (this.slow <= 0) { this.slow = 1.3; this.charge(6); this.emit('perfect', { x: p.x, y: p.y + 1, z: p.z }); } return false; }
-    const m = this.me; amount = Math.round(amount * 100 / (100 + this.who.defence * this.grow()));
+    const m = this.me; amount = Math.round(amount * 100 / (100 + this.defenceOf(m.id)));
     m.hp = Math.max(0, m.hp - amount); this.safe = 0.45;
     if (p.mode === 'glide') { p.mode = 'air'; p.vy = 0; } else if (p.mode === 'climb') { p.mode = 'air'; p.slip = 0.7; p.vy = 0; }
     const d = Math.hypot(p.x - from.x, p.z - from.z) || 1; p.vx += (p.x - from.x) / d * blow; p.vz += (p.z - from.z) / d * blow;
@@ -293,6 +308,7 @@ export class Combat {
   update(dt, p) {
     const frozen = this.act?.burst && !this.act.done, h = frozen ? 0 : dt * (this.slow > 0 ? 0.22 : 1);
     this.danger = Math.max(0, this.danger - dt);
+    for (const k in this.boost) if ((this.boost[k].left -= dt) <= 0) delete this.boost[k];
     for (const c of this.camps) if (c.wait > 0) { c.wait -= dt; if (c.wait <= 0) { if (Math.hypot(c.x - p.x, c.z - p.z) < 60) c.wait = 5; else { this.enemies = this.enemies.filter(e => e.camp !== c); this.populate(c); } } }
     if (!h) return;
     let attacking = this.enemies.filter(e => ['wind', 'strike'].includes(e.state)).length;
@@ -313,7 +329,7 @@ export class Combat {
     if (e.burn > 0) { const k = Math.ceil(e.burn); e.burn -= dt; if (Math.ceil(e.burn) < k) { this.strike(e, { mult: 0.45, el: 'Ember', by: e.burnBy, plain: true, zone: true }); if (e.state === 'dead') return; } }
     if (K.shield && e.shield <= 0 && (e.mend -= dt) <= 0) e.shield = K.shield;
     const away = Math.hypot(e.x - e.camp.x, e.z - e.camp.z);
-    if (!e.seen && d < K.sight && Math.abs(p.y - e.y) < 7 && !down) { this.wake(e); this.emit('spot', { x: e.x, y: e.y + K.tall + 0.35, z: e.z }); }
+    if (!e.seen && d < K.sight && Math.abs(p.y - e.y) < 7 && !down && !this.havens.some(o => near(o, p) < o.r)) { this.wake(e); this.emit('spot', { x: e.x, y: e.y + K.tall + 0.35, z: e.z }); }
     if (e.seen && (away > 34 || d > 40 || down)) { e.seen = false; e.state = 'home'; }
     if (e.seen) this.danger = 3;
     let tx = 0, tz = 0, speed = 0, face = null;
@@ -382,6 +398,7 @@ export class Combat {
         s.x += s.vx * h / n; s.y += s.vy * h / n; s.z += s.vz * h / n;
         if (s.foe) { if (Math.hypot(s.x - p.x, s.z - p.z) < s.r + 0.3 && s.y > p.y - 0.2 && s.y < p.y + 1.8) { if (this.hurt(p, s.power, s, s.kind === 'rock' ? 8 : 3) || p.dash <= 0) s.life = 0; } }
         else for (const e of this.enemies) { const K = KINDS[e.kind]; if (e.state !== 'dead' && Math.hypot(s.x - e.x, s.z - e.z) < s.r + K.r && s.y > e.y - 0.4 && s.y < e.y + K.tall + 0.4) { this.strike(e, { mult: s.mult, el: s.el, by: s.by, blow: s.blow, heavy: s.heavy, from: [s.x - s.vx * 0.05, s.z - s.vz * 0.05] }); s.life = 0; break; } }
+        if (!s.foe && s.life > 0) for (const m of this.marks) if (Math.hypot(s.x - m.x, s.z - m.z) < s.r + m.r && s.y > m.y - 0.2 && s.y < m.y + m.tall + 0.5) { this.emit('mark', { id: m.id, el: s.el }); s.life = 0; break; }
         if (s.life > 0 && (this.world.height(s.x, s.z) > s.y || this.world.inside(s.x, s.y, s.z, 0))) s.life = 0;
       }
       if (s.life <= 0) this.emit('burst-shot', { x: s.x, y: s.y, z: s.z, kind: s.kind, el: s.el });

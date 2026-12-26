@@ -1,5 +1,6 @@
 // Aurel Isle: terrain, places and everything standing on it. No drawing here, so it can be tested in Node.
 import { clamp, lerp, rng, smooth } from './math.js';
+import { BENCHES, BOARD, CHESTS, CLUTTER, FENCES, FORGE, FOUNTAIN, HERBS, HOUSES, LAMPS, LANES, MILL, POT, SEALS, STONES, TOWN, TOWN_LAMPS, at as inTown } from './places.js';
 
 export const SIZE = 384, HALF = SIZE / 2, N = SIZE + 1, EDGE = 176; // one height sample per metre
 export const START = { x: 4, z: 98, yaw: Math.PI };
@@ -18,9 +19,9 @@ export const PATHS = [
   [[40, -14], [66, -20], [84, -22]],
 ];
 const segment = (x, z, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], t = clamp(((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz)); return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t); };
-export function pathDistance(x, z) {
+export function pathDistance(x, z, paths = PATHS) {
   let d = 1e9;
-  for (const p of PATHS) for (let i = 1; i < p.length; i++) d = Math.min(d, segment(x, z, p[i - 1], p[i]));
+  for (const p of paths) for (let i = 1; i < p.length; i++) d = Math.min(d, segment(x, z, p[i - 1], p[i]));
   return d;
 }
 
@@ -44,20 +45,23 @@ function shape(x, z) {
   const lake = Math.hypot(x - 60, (z - 34) * 1.15) + (fbm(x * 0.05, z * 0.05 + 20, 2) - 0.5) * 14;
   h = lerp(-4.2, h, smooth(15, 31, lake));
   const flat = (cx, cz, r, y) => { h = lerp(y, h, smooth(r, r * 1.9, Math.hypot(x - cx, z - cz))); };
-  flat(-76, 34, 17, 7.2); flat(START.x, START.z, 7, 6.4);
+  flat(-76, 34, 17, 7.2); flat(TOWN.x, TOWN.z, TOWN.r + 1, 7); flat(MILL.x, MILL.z, 6, 7); flat(START.x, START.z, 7, 6.4);
   return h;
 }
 
 const UPDRAFTS = [[24, 2, 4, 30], [80, -30, 4.5, 50], [-46, -18, 4, 36], [-96, 48, 4, 26]].map(([x, z, r, top]) => ({ x, z, r, top }));
 export const WAYSTONES = [
   { id: 'meadow', name: 'Lighthouse Meadow', x: -4, z: 90 },
+  { id: 'town', name: TOWN.name, x: inTown(5.5, -4.2)[0], z: inTown(5.5, -4.2)[1] },
   { id: 'ruins', name: 'Vesper Ruins', x: -66, z: 40 },
   { id: 'shrine', name: 'Windrest Heights', x: 2, z: -50 },
 ];
 const REGIONS = [
+  { name: TOWN.name, x: TOWN.x, z: TOWN.z, r: 27 },
   { name: 'Vesper Ruins', x: -76, z: 34, r: 30 }, { name: 'Mirror Lake', x: 60, z: 34, r: 34 }, { name: 'The Lone Needle', x: 92, z: -46, r: 24 },
   { name: 'Windrest Heights', x: -20, z: -54, r: 48 }, { name: 'Lighthouse Meadow', x: 4, z: 92, r: 38 },
 ];
+const built = (x, z, d = 0) => Math.hypot(x - TOWN.x, z - TOWN.z) < TOWN.r + 2 + d || Math.hypot(x - MILL.x, z - MILL.z) < 7 + d || pathDistance(x, z, LANES) < 2.4 + d; // where nothing grows wild
 
 export class World {
   constructor() {
@@ -87,21 +91,34 @@ export class World {
   }
   near(x, z) { return this.cells.get(Math.floor(x / 8) + ',' + Math.floor(z / 8)) || []; }
 
+  // Things are round, or boxes with a gabled roof: hx, hz half sizes, turn, rise of the ridge along x
+  over(s, x, z, pad = 0) {
+    if (!s.hx) return Math.hypot(x - s.x, z - s.z) < s.r + pad;
+    const [a, b] = this.local(s, x, z); return Math.abs(a) < s.hx + pad && Math.abs(b) < s.hz + pad;
+  }
+  local(s, x, z) { const dx = x - s.x, dz = z - s.z, c = Math.cos(s.turn), n = Math.sin(s.turn); return [dx * c - dz * n, dx * n + dz * c]; }
+  crest(s, x, z) { return s.rise ? s.top + s.rise * clamp(1 - Math.abs(this.local(s, x, z)[1]) / s.hz) : s.top; }
   // Highest thing to stand on at or below y
   floor(x, z, y) {
     let g = this.height(x, z);
-    for (const s of this.near(x, z)) if (s.top <= y + 0.45 && s.top > g && Math.hypot(x - s.x, z - s.z) < s.r) g = s.top;
+    for (const s of this.near(x, z)) if (s.top <= y + 0.45 && s.top + (s.rise || 0) > g && this.over(s, x, z)) { const t = this.crest(s, x, z); if (t <= y + 0.45 && t > g) g = t; }
     return g;
   }
   // Pushes a standing body of radius r out of solid things
   push(p, r, tall = 1.6) {
     for (const s of this.near(p.x, p.z)) {
-      if (s.top <= p.y + 0.45 || s.base >= p.y + tall) continue;
+      if (s.top + (s.rise || 0) <= p.y + 0.45 || s.base >= p.y + tall) continue;
+      if (s.hx) {
+        const [a, b] = this.local(s, p.x, p.z), ex = s.hx + r - Math.abs(a), ez = s.hz + r - Math.abs(b);
+        if (ex <= 0 || ez <= 0 || this.crest(s, p.x, p.z) <= p.y + 0.45) continue;
+        const u = ex < ez ? Math.sign(a) * (s.hx + r) || s.hx + r : a, v = ex < ez ? b : Math.sign(b) * (s.hz + r) || s.hz + r, c = Math.cos(s.turn), n = Math.sin(s.turn);
+        p.x = s.x + u * c + v * n; p.z = s.z - u * n + v * c; continue;
+      }
       const dx = p.x - s.x, dz = p.z - s.z, d = Math.hypot(dx, dz), m = s.r + r;
       if (d < m) { const k = d > 1e-4 ? m / d : 0; p.x = s.x + (k ? dx * k : m); p.z = s.z + dz * k; }
     }
   }
-  inside(x, y, z, pad) { return this.near(x, z).some(s => y < s.top + pad && y > s.base && Math.hypot(x - s.x, z - s.z) < s.r + pad); }
+  inside(x, y, z, pad) { return this.near(x, z).some(s => y < s.top + (s.rise || 0) + pad && y > s.base && this.over(s, x, z, pad) && y < this.crest(s, x, z) + pad); }
   draft(x, y, z) { return this.updrafts.find(u => Math.hypot(x - u.x, z - u.z) < u.r && y < this.height(u.x, u.z) + u.top); }
   region(x, z) { return REGIONS.find(r => Math.hypot(x - r.x, z - r.z) < r.r)?.name || (this.height(x, z) < 1.2 ? 'Amber Shore' : 'Aurel Isle'); }
 
@@ -110,8 +127,9 @@ export class World {
     const steep = (x, z) => Math.hypot(...this.slope(x, z, 1.2));
     const clear = (x, z, d) => pathDistance(x, z) > d && Math.hypot(x - START.x, z - START.z) > 9 && Math.hypot(x + 76, z - 34) > 20 && Math.hypot(x + 30, z + 66) > 11 && WAYSTONES.every(w => Math.hypot(x - w.x, z - w.z) > 6);
     const tree = (x, z, kind, scale) => {
-      const y = this.height(x, z);
-      trees.push({ x, y: y - 0.15, z, scale, turn: R() * 6.28, kind, tint: R() });
+      const y = this.height(x, z), t = { x, y: y - 0.15, z, scale, turn: R() * 6.28, kind, tint: R() };
+      if (built(x, z, 1.5)) return;
+      trees.push(t);
       this.addSolid({ x, z, r: (kind === 'pine' ? 0.28 : 0.36) * scale, base: y - 2, top: y + 5 * scale });
     };
     for (let k = 0; k < 5200 && trees.length < 300; k++) {
@@ -125,12 +143,14 @@ export class World {
       const x = (R() - 0.5) * 340, z = (R() - 0.5) * 340, y = this.height(x, z), big = R() < 0.22;
       if (y < -1.5 || !clear(x, z, 3) || steep(x, z) > 1 || R() > (y < 1.6 || steep(x, z) > 0.4 ? 0.7 : 0.16)) continue;
       const s = big ? 1 + R() * 1.5 : 0.25 + R() * 0.5;
-      rocks.push({ x, y: y - s * 0.25, z, scale: s, turn: R() * 6.28, tint: R(), kind: Math.floor(R() * 3) });
+      const o = { x, y: y - s * 0.25, z, scale: s, turn: R() * 6.28, tint: R(), kind: Math.floor(R() * 3) };
+      if (built(x, z, s)) continue;
+      rocks.push(o);
       if (big) this.addSolid({ x, z, r: s * 0.86, base: y - 3, top: y + s * 0.5 });
     }
     for (let k = 0; k < 9000 && flowers.length < 1500; k++) {
       const x = (R() - 0.5) * 300, z = (R() - 0.5) * 300, y = this.height(x, z), f = fbm(x * 0.05 + 9, z * 0.05 + 70, 2);
-      if (y < 2.4 || f < 0.55 || pathDistance(x, z) < 1.6 || steep(x, z) > 0.6) continue;
+      if (y < 2.4 || f < 0.55 || pathDistance(x, z) < 1.6 || steep(x, z) > 0.6 || built(x, z, -1.4)) continue;
       flowers.push({ x, y, z, scale: 0.75 + R() * 0.6, turn: R() * 6.28, kind: Math.floor(noise(x * 0.04, z * 0.04) * 3.99) });
     }
 
@@ -151,6 +171,38 @@ export class World {
     for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + Math.PI / 4, x = sx + Math.sin(a) * 6.2, z = sz + Math.cos(a) * 6.2, y = this.height(x, z); blocks.push({ type: 'column', x, y, z, r: 0.42, h: 3.4 }, { type: 'cap', x, y: y + 3.4, z, turn: a, small: true }); this.addSolid({ x, z, r: 0.42, base: y - 1, top: y + 3.8 }); }
     this.shrine = { x: sx, y: sy + 3.6, z: sz };
     this.waystones = WAYSTONES.map(w => { const y = this.height(w.x, w.z); this.addSolid({ x: w.x, z: w.z, r: 0.75, base: y - 1, top: y + 2.4 }); return { ...w, y }; });
+    this.settle(); this.herbs = this.sow();
+  }
+
+  // Weathervale and the things people left around the island
+  settle() {
+    const y = (x, z) => this.height(x, z), box = (x, z, hx, hz, turn, tall, rise = 0) => { const b = y(x, z); this.addSolid({ x, z, hx, hz, turn, rise, r: Math.hypot(hx, hz), base: b - 1, top: b + tall }); return b; }, post = (x, z, r, tall) => { const b = y(x, z); this.addSolid({ x, z, r, base: b - 1, top: b + tall }); return b; };
+    for (const h of HOUSES) box(h.x, h.z, h.hx, h.hz, h.turn, h.h, h.rise);
+    post(MILL.x, MILL.z, MILL.r, MILL.h + 2.6); post(FOUNTAIN.x, FOUNTAIN.z, FOUNTAIN.r, 0.62); post(FOUNTAIN.x, FOUNTAIN.z, 0.4, 2.2); post(POT.x, POT.z, 0.62, 0.9); post(FORGE.x, FORGE.z, 0.7, 1);
+    box(BOARD.x, BOARD.z, 1.05, 0.16, BOARD.turn, 2.1); for (const b of BENCHES) box(b.x, b.z, 0.85, 0.24, b.turn, 0.48);
+    for (const l of [...TOWN_LAMPS, ...LAMPS]) post(l.x, l.z, 0.16, 3);
+    for (const c of CLUTTER) if (c.kind === 'cart' || c.kind === 'planter') box(c.x, c.z, c.kind === 'cart' ? 1.1 : 0.75, c.kind === 'cart' ? 0.62 : 0.26, c.turn, c.kind === 'cart' ? 0.95 : 0.5); else post(c.x, c.z, c.kind === 'sacks' ? 0.5 : 0.42, c.kind === 'sacks' ? 0.6 : 0.85);
+    for (const f of FENCES) for (let i = 1; i < f.length; i++) { const [a, b] = [f[i - 1], f[i]]; box((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.hypot(b[0] - a[0], b[1] - a[1]) / 2, 0.08, Math.atan2(a[1] - b[1], b[0] - a[0]), 1); }
+    for (const s of SEALS) post(s.x, s.z, 0.5, 1.7); for (const s of STONES) post(s.x, s.z, 0.5, 1.7);
+    this.chests = CHESTS.map(c => ({ ...c, y: y(c.x, c.z), turn: c.id * 1.7 }));
+    this.seals = SEALS.map(s => ({ ...s, y: y(s.x, s.z), r: 0.5, tall: 1.9 }));
+  }
+  // Plants and ore worth picking: each kind where it would grow
+  sow() {
+    const R = rng(4711), out = [], fits = {
+      sunroot: () => { const t = this.trees[Math.floor(R() * this.trees.length)], a = R() * 6.28, d = 0.9 + R() * 0.8; return t.kind !== 'pine' && [t.x + Math.sin(a) * d, t.z + Math.cos(a) * d]; },
+      lakemint: () => { const wild = R() < 0.35, a = R() * 6.28, d = 12 + R() * 26, x = wild ? (R() - 0.5) * 300 : 60 + Math.sin(a) * d, z = wild ? (R() - 0.5) * 300 : 34 + Math.cos(a) * d, y = this.height(x, z); return y > 0.3 && y < 3.4 && [x, z]; },
+      amberberry: () => { const x = (R() - 0.5) * 260, z = (R() - 0.5) * 260, y = this.height(x, z); return y > 3 && y < 11 && [x, z]; },
+      windbell: () => { const x = (R() - 0.5) * 260, z = (R() - 0.5) * 260; return this.height(x, z) > 14 && [x, z]; },
+      ore: () => { const x = (R() - 0.5) * 290, z = (R() - 0.5) * 290, s = Math.hypot(...this.slope(x, z, 2.5)); return this.height(x, z) > 1.5 && s > 0.45 && s < 1.6 && [x, z]; },
+    };
+    for (const kind in HERBS) for (let k = 0, n = 0; k < 9000 && n < HERBS[kind]; k++) {
+      const p = fits[kind](); if (!p) continue;
+      const [x, z] = p, y = this.height(x, z);
+      if (Math.hypot(...this.slope(x, z, 0.6)) > 0.8 || built(x, z) || pathDistance(x, z) < 2 || out.some(o => Math.hypot(o.x - x, o.z - z) < 5) || this.near(x, z).some(s => this.over(s, x, z, 0.35))) continue;
+      out.push({ id: `${kind}${n++}`, kind, x, y, z, turn: R() * 6.28, scale: 0.9 + R() * 0.3 });
+    }
+    return out;
   }
 
   // Twelve lost lights: [x, z, metres above the ground]
@@ -168,10 +220,10 @@ export class World {
       let col = mixc([0.4, 0.58, 0.31], [0.62, 0.71, 0.39], smooth(0.36, 0.66, n));
       col = mixc(col, [0.31, 0.53, 0.4], smooth(0.5, 0.75, fbm(x * 0.022 + 60, z * 0.022 + 8, 3)) * 0.8);
       col = mixc(col, col.map(v => v * 0.88), m);
-      const sand = 1 - smooth(1.5, 2.5, y + (m - 0.5)), track = 1 - smooth(1.0, 2.3, pathDistance(x, z) + (m - 0.5) * 1.2), stone = 1 - smooth(12, 14, Math.hypot(x + 76, z - 34) + m * 3);
+      const sand = 1 - smooth(1.5, 2.5, y + (m - 0.5)), track = 1 - smooth(1.0, 2.3, Math.min(pathDistance(x, z), pathDistance(x, z, LANES)) + (m - 0.5) * 1.2), paved = 1 - smooth(11.2, 12.4, Math.hypot(x - TOWN.x, z - TOWN.z) + m * 1.6), stone = Math.max(1 - smooth(12, 14, Math.hypot(x + 76, z - 34) + m * 3), paved);
       col = mixc(col, [0.74, 0.66, 0.53], track * 0.85); col = mixc(col, [0.87, 0.8, 0.63], sand); col = mixc(col, [0.68, 0.68, 0.62], stone * 0.75);
       if (y < 0) col = mixc(col, [0.42, 0.62, 0.56], smooth(0, -4, y));
-      put((j * N + i) * 4, col, (1 - sand) * (1 - track) * (1 - stone * 0.93) * (1 - smooth(0.62, 0.95, s)) * lerp(0.55, 1, smooth(0.3, 0.55, n)));
+      put((j * N + i) * 4, col, (1 - sand) * (1 - track) * (1 - Math.max(stone * 0.93, paved)) * lerp(1, 0.55, 1 - smooth(20, 27, Math.hypot(x - TOWN.x, z - TOWN.z))) * (1 - smooth(0.62, 0.95, s)) * lerp(0.55, 1, smooth(0.3, 0.55, n)));
     }
   }
 }

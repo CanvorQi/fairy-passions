@@ -14,22 +14,30 @@ import { Ui } from './ui.js';
 import { Audio } from './audio.js';
 import { Input } from './input.js';
 import { Intro } from './intro.js';
+import { FOLK } from './folk.js';
+import { ITEMS } from './items.js';
+import { FORGE, LAMPS, POT, TOWN, TOWN_LAMPS } from './places.js';
+import { Journey, QUESTS } from './quests.js';
+import { Screens } from './screens.js';
+import { Things } from './things.js';
 import { QUALITY, loadSettings, saveSettings, settingsRows } from './settings.js';
 
-const VERSION = '0.2', SAVE_KEY = 'fairy-passions.save', FOV = 44 * Math.PI / 180, HOURS_PER_SECOND = 24 / 1200, CHEST = 1.32;
+const VERSION = '0.3', SAVE_KEY = 'fairy-passions.save', SLOT_KEY = 'fairy-passions.slot', FOV = 44 * Math.PI / 180, HOURS_PER_SECOND = 24 / 1200, CHEST = 1.32;
 const $ = s => document.querySelector(s);
 const settings = loadSettings(), ui = new Ui(), audio = new Audio(), fx = new Effects();
 
 let r, scene, world, player, combat, made, figures = {}, hero, shown = 'liora', talk = null, down = 0, cine = 0, beasts = new WeakMap();
+let seek = 0, marks = [];
 let state = 'loading', from = 'title', tab = 0, intro = null, time = 0, hour = 9, fade = 0, auto = 2, slowness = 0;
-let save = { found: [], open: [], done: false }, stored = 0, region = '', wings = 0, jump = false, drop = false, stepped = 0, prompt = null, looked = 0, snap = false, acting = {};
+let save = { found: [], open: [], done: false }, stored = 0, region = '', wings = 0, jump = false, drop = false, stepped = 0, prompt = null, looked = 0, snap = false, acting = {}, journey, things, goal = null, gesture = null, slot = 0, spin = 0, gust = 0, hummed = 0, lit = new Float32Array(32);
 const cam = { yaw: START.yaw + 0.5, pitch: -0.12, aim: 0, fov: 1, dist: 4.4, want: 4.4, at: [0, 0, 0], eye: [0, 0, 0] }, studio = { yaw: 0.35, zoom: 0, want: 0 }, sparks = [];
 
 // ---------- Saves and flow ----------
 
-function read() {
+const keyOf = i => SAVE_KEY + (i ? `.${i + 1}` : ''); // the first one keeps the name it always had
+function read(i = slot) {
   try {
-    const s = JSON.parse(localStorage.getItem(SAVE_KEY));
+    const s = JSON.parse(localStorage.getItem(keyOf(i)));
     if (!s || ![s.x, s.z, s.hour].every(Number.isFinite)) return null;
     return { ...s, found: (s.found || []).filter(i => world.lights[i]), open: (s.open || []).filter(i => world.waystones.some(w => w.id === i)), done: !!s.done };
   } catch { return null; }
@@ -37,13 +45,13 @@ function read() {
 function store() {
   stored = time;
   if (player.mode === 'ground') Object.assign(save, { x: player.x, z: player.z, yaw: player.yaw });
-  save.hour = hour; save.fight = combat.saved();
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* storage may be blocked */ }
+  save.hour = hour; save.fight = combat.saved(); save.journey = journey.saved(); save.at = Date.now();
+  try { localStorage.setItem(keyOf(slot), JSON.stringify(save)); localStorage.setItem(SLOT_KEY, slot); } catch { /* storage may be blocked */ }
 }
 
 function show(next) {
   state = next; ui.screen(next); input.release();
-  if (next !== 'play') { combat.holding = false; combat.aim = 0; if (next !== 'talk') input.free(); }
+  if (next !== 'play') { combat.holding = false; combat.aim = 0; if (next !== 'talk') input.free(); audio.fight = 0; }
 }
 const friends = () => IDS.filter(id => CAST[id].meet && !combat.party.some(m => m.id === id)).map(id => ({ id, ...CAST[id].meet, name: CAST[id].name, element: CAST[id].element }));
 function place(at) {
@@ -52,23 +60,26 @@ function place(at) {
   hero.actor.sim = null; fx.clear(); cam.yaw = player.yaw; cam.pitch = -0.16; snap = true;
 }
 function title() {
-  const s = read(), items = [];
+  const s = read(), free = [0, 1, 2].find(i => !read(i)), any = [0, 1, 2].some(i => read(i)), items = [], shelf = () => screens.open('saves', { fromTitle: true, pick: slot, back: title });
   if (s) items.push({ label: 'Continue', act: () => start(s) });
-  items.push({ label: s ? 'New journey' : 'Begin the journey', act: () => (s ? ui.ask('Start a new journey?', 'The lights you found and the waystones you touched will be lost.', [{ label: 'Keep my journey', act: title }, { label: 'Start over', act: () => start(null) }]) || (state = 'confirm') : start(null)) });
+  items.push({ label: any ? 'New journey' : 'Begin the journey', act: () => { if (free == null) { ui.toast('All three journeys are in use. Delete one to begin again.'); shelf(); } else { slot = free; start(null); } } });
+  if (any) items.push({ label: 'Journeys', act: shelf });
   items.push({ label: 'Meet the cast', act: () => openCharacter('title') }, { label: 'Settings', act: () => openSettings('title') });
   ui.list('#title-menu', items);
-  combat.restart(); hero = figures.liora; hour = 8.2; place(START); show('title');
+  save = { found: [], open: [], done: false }; combat.restart(); setOut(); hero = figures.liora; hour = 8.2; from = 'title'; place(START); show('title');
 }
+function setOut(s = {}) { journey = new Journey(s, () => ({ lights: save.found.length, friends: combat.party.length - 1, done: save.done })); things.restart(journey); combat.marks = world.seals.filter(o => !journey.seals.includes(o.id)); goal = null; ui.queue.length = 0; }
 function start(s) {
   save = s || { found: [], open: [], done: false, x: START.x, z: START.z, yaw: START.yaw, hour: 8.2 };
-  combat.restart(save.fight); hero = figures[combat.me.id]; down = 0; talk = null; hour = save.hour; place(save); region = ''; fade = 0;
+  if (!save.journey) save.done = false; // journeys from before the town keep their lights and friends, and meet the story from its start
+  if (world.inside(save.x, world.height(save.x, save.z) + 0.9, save.z, 0.35)) Object.assign(save, { x: START.x, z: START.z }); // the town may stand where they stood
+  combat.restart(save.fight); setOut(save.journey); hero = figures[combat.me.id]; down = 0; talk = null; hour = save.hour; from = 'play'; place(save); region = ''; fade = 0;
   show('play'); store(); input.capture();
-  if (!s) ui.toast('Twelve lights have drifted from the shrine. Follow their glow, and mind the things that woke up.');
 }
 const resume = () => { show('play'); input.capture(); };
 function openMenu() {
-  store(); ui.menuPortrait(combat.me.id); $('#menu-status').textContent = `Level ${combat.level}. ${save.found.length} of ${world.lights.length} lights, ${save.open.length} of ${world.waystones.length} waystones`;
-  ui.list('#menu-list', [{ label: 'Return to the world', icon: 'back', act: resume }, { label: 'Characters', icon: 'character', act: () => openCharacter('menu') }, { label: 'Map', icon: 'map', act: openMap }, { label: 'Settings', icon: 'settings', act: () => openSettings('menu') }, { label: 'Title screen', icon: 'title', act: () => { store(); title(); } }]);
+  store(); ui.menuPortrait(combat.me.id); $('#menu-status').textContent = `Level ${combat.level}, ${journey.coins} glims. ${save.found.length} of ${world.lights.length} lights, ${journey.chests.length} of ${world.chests.length} chests`;
+  ui.list('#menu-list', [{ label: 'Return to the world', icon: 'back', act: resume }, { label: 'Characters', icon: 'character', act: () => openCharacter('menu') }, { label: 'Quests', icon: 'quests', act: () => screens.open('quests', { pick: journey.tracked, back: openMenu }) }, { label: 'Bag', icon: 'bag', act: () => screens.open('bag', { back: openMenu }) }, { label: 'Map', icon: 'map', act: () => openMap() }, { label: 'Handbook', icon: 'guide', act: () => screens.open('guide', { back: openMenu }) }, { label: 'Journeys', icon: 'saves', act: () => { store(); screens.open('saves', { pick: slot, back: openMenu }); } }, { label: 'Settings', icon: 'settings', act: () => openSettings('menu') }, { label: 'Title screen', icon: 'title', act: () => { store(); title(); } }]);
   show('menu');
 }
 function openCharacter(back) {
@@ -76,12 +87,14 @@ function openCharacter(back) {
   const pick = (id, i, quiet) => { if (id !== shown) { studio.yaw = 0.35; figures[id].actor.sim = null; } shown = id; tab = i; if (!quiet) audio.tick(); ui.character(id, i, combat, pick); };
   pick(shown, 0, true); figures[shown].actor.sim = null; show('character');
 }
-function openMap() { from = 'play'; ui.openMap({ player, found: save.found, stones: world.waystones, lights: world.lights, open: save.open, travel, friends: friends(), camps: combat.camps }); show('map'); }
+function openMap() { from = 'play'; ui.openMap({ player, found: save.found, stones: world.waystones, lights: world.lights, open: save.open, travel, friends: friends(), camps: combat.camps, folk: signs(), goals: journey.active().map(id => ({ ...things.goal(id, player, friends(), astray()), name: QUESTS[id].name, text: journey.step(id).text, on: id === journey.tracked })).filter(g => g.x != null) }); show('map'); }
+const astray = () => world.lights.filter(l => !save.found.includes(l.id));
+const signs = () => things.people.map(o => { const m = things.mark(o.id); return m && { x: o.x, z: o.z, name: o.f.name, ...m }; }).filter(Boolean);
 function openSettings(back) { from = back; ui.settings(settingsRows(settings, apply)); show('settings'); }
 function travel(w) { if (combat.danger > 0) { ui.toast('Not while enemies are near.'); audio.tick(); return resume(); } combat.heal(); place({ x: w.x + 1.9, z: w.z + 1.4, yaw: START.yaw }); fade = 0; audio.wings(); store(); resume(); }
 function close() {
   audio.tick();
-  if (state === 'confirm' || from === 'title') title(); else if (from === 'menu') openMenu(); else resume();
+  if (state === 'book') screens.now.back(); else if (state === 'confirm' || from === 'title') title(); else if (from === 'menu') openMenu(); else resume();
 }
 
 function apply() {
@@ -94,6 +107,18 @@ function resize() {
   r.resize(w, h, q.samples, q.shadow);
   const d = Math.min(2, devicePixelRatio || 1); for (const id of ['#intro', '#overlay']) { const c = $(id); c.width = Math.round(innerWidth * d); c.height = Math.round(innerHeight * d); }
 }
+
+const screens = new Screens({
+  ui, show, tick: () => audio.tick(), refuse: text => { ui.toast(text); audio.tick(); }, get combat() { return combat; }, get journey() { return journey; },
+  act: {
+    map: () => openMap(), ate: () => audio.chime(3), paid: () => { audio.coin(); quiet(); }, cooked: (id, n) => { audio.chime(5); ui.toast(`${ITEMS[id].name} \u00d7 ${n}`); quiet(); }, forged: () => { audio.clang(0.8); audio.fanfare(); },
+    peek: i => read(i ?? 0), slot: () => slot, load: i => { slot = i; start(read(i)); }, begin: i => { slot = i; start(null); },
+    remove: i => { ui.ask(`Delete journey ${i + 1}?`, 'Everything found on this journey will be gone for good.', [{ label: 'Keep it', act: () => { from = 'title'; screens.open('saves', { fromTitle: true, pick: i, back: title }); } }, { label: 'Delete', act: () => { localStorage.removeItem(keyOf(i)); from = 'title'; screens.open('saves', { fromTitle: true, pick: i, back: title }); } }]); state = 'confirm'; },
+    copy: i => { const put = () => { store(); try { localStorage.setItem(keyOf(i), JSON.stringify(save)); } catch { ui.toast('There is no room to save.'); } audio.chime(2); screens.open('saves', { pick: i, back: openMenu }); }; if (!read(i)) return put(); ui.ask(`Replace journey ${i + 1}?`, 'What was saved there will be gone for good.', [{ label: 'Keep it', act: () => screens.open('saves', { pick: i, back: openMenu }) }, { label: 'Replace', act: put }]); state = 'confirm'; },
+  },
+});
+// Inside a screen the bag speaks for itself; everything else waits until one is back in the world
+function quiet() { journey.events = journey.events.filter(e => e.type !== 'gain'); }
 
 // Returns true when the key was used
 function key(code, pad = false) {
@@ -115,12 +140,21 @@ function key(code, pad = false) {
     if (code === 'Escape') openMenu();
     if (code === 'KeyC') openCharacter('play');
     if (code === 'KeyM') openMap();
-    return ['KeyC', 'KeyM', 'KeyF', 'KeyE', 'KeyQ'].includes(code);
+    if (code === 'KeyJ') screens.open('quests', { pick: journey.tracked, back: resume });
+    if (code === 'KeyI') screens.open('bag', { back: resume });
+    if (code === 'KeyV') { const a = journey.active(); journey.tracked = a[(a.indexOf(journey.tracked) + 1) % a.length] || null; seek = 0; audio.tick(); }
+    return ['KeyC', 'KeyM', 'KeyF', 'KeyE', 'KeyQ', 'KeyJ', 'KeyI', 'KeyV'].includes(code);
   }
-  if (state === 'talk') { if (['KeyF', 'Space', 'Enter', 'Attack', 'Escape', 'Back'].includes(code)) speak(); return true; }
+  if (state === 'talk') {
+    if (ui.choosing) {
+      const all = [...document.querySelectorAll('#choices button')];
+      if (code === 'ArrowDown' || code === 'ArrowUp') ui.focus('choices', code === 'ArrowDown' ? 1 : -1); else if (/^Digit/.test(code)) all[code[5] - 1]?.click(); else if (code === 'Escape' || code === 'Back') all.at(-1).click(); else if (['KeyF', 'Space', 'Enter'].includes(code)) (all.find(b => b === document.activeElement) || all[0]).click();
+    } else if (['KeyF', 'Space', 'Enter', 'Attack', 'Escape', 'Back'].includes(code)) speak();
+    return true;
+  }
   if (code === 'ArrowDown' || code === 'ArrowUp') { ui.focus(state, code === 'ArrowDown' ? 1 : -1); return true; }
   if (code === 'Space') { document.activeElement?.click?.(); return true; }
-  if (code === 'Escape' || code === 'Back' || (state === 'map' && code === 'KeyM') || (state === 'character' && code === 'KeyC')) {
+  if (code === 'Escape' || code === 'Back' || (state === 'map' && code === 'KeyM') || (state === 'character' && code === 'KeyC') || (state === 'book' && ((code === 'KeyJ' && screens.now.name === 'quests') || (code === 'KeyI' && screens.now.name === 'bag')))) {
     if (state === 'menu') resume(); else if (state !== 'title') close();
     return true;
   }
@@ -128,11 +162,11 @@ function key(code, pad = false) {
 }
 const input = new Input({ view: $('#view'), key, lift: code => { if (code === 'Attack' && state === 'play') combat.release(); }, gesture: () => audio.unlock(), playing: () => state === 'play' });
 // Leaving pointer lock with Esc does not send a key press
-document.addEventListener('pointerlockchange', () => { if (!input.captured() && state === 'play') openMenu(); else if (state !== 'play' && state !== 'talk') input.free(); });
+document.addEventListener('pointerlockchange', () => { const freed = input.freed; input.freed = false; if (!input.captured() && state === 'play') { if (freed) input.capture(); else openMenu(); } else if (state !== 'play' && state !== 'talk') input.free(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') openMenu(); audio.sleep(document.hidden); });
 for (const b of document.querySelectorAll('[data-close]')) b.addEventListener('click', close);
-$('#talk-next').addEventListener('click', e => { e.stopPropagation(); if (state === 'talk') speak(); });
-$('#view').addEventListener('click', () => { if (state === 'talk') speak(); });
+$('#talk-next').addEventListener('click', e => { e.stopPropagation(); if (state === 'talk' && !ui.choosing) speak(); });
+$('#view').addEventListener('click', () => { if (state === 'talk' && !ui.choosing) speak(); });
 $('#map-button').addEventListener('click', openMap);
 $('#character').addEventListener('pointermove', e => { if (e.buttons && !e.target.closest('article, button')) studio.yaw += e.movementX * 0.009; });
 $('#character').addEventListener('wheel', e => { if (!e.target.closest('article')) studio.want = clamp(studio.want - Math.sign(e.deltaY) * 0.2); }, { passive: true });
@@ -146,19 +180,71 @@ function look() {
   for (const w of world.waystones) if (!save.open.includes(w.id) && Math.hypot(player.x - w.x, player.z - w.z) < 2.6 && Math.abs(player.y - w.y) < 3) {
     prompt = { text: 'Touch the waystone', act: () => { save.open.push(w.id); burst([w.x, w.y + 2.4, w.z], 40); audio.chime(5); ui.banner('Waystone awakened', w.name); ui.toast('You can now travel here from the map.'); store(); } };
   }
-  for (const f of friends()) if (Math.hypot(player.x - f.x, player.z - f.z) < 2.6 && combat.danger <= 0) prompt = { text: `Talk to ${f.name}`, act: () => { talk = { id: f.id, line: -1 }; player.yaw = Math.atan2(f.x - player.x, f.z - player.z); player.vx = player.vz = player.speed = 0; prompt = null; show('talk'); speak(); } };
+  for (const f of friends()) if (Math.hypot(player.x - f.x, player.z - f.z) < 2.6 && combat.danger <= 0) prompt = { text: `Talk to ${f.name}`, act: () => converse({ who: CAST[f.id], id: f.id, at: f, lines: f.lines, end: () => welcome(f.id) }) };
   const s = world.shrine;
-  if (!save.done && save.found.length === world.lights.length && Math.hypot(player.x - s.x, player.z - s.z) < 4.8) {
-    prompt = { text: 'Give the lights back', act: () => { save.done = true; for (let k = 0; k < 4; k++) burst([s.x, s.y + k * 1.4, s.z], 50); audio.fanfare(); ui.banner('The Twelve Lights', 'The first wind wakes'); store(); } };
+  if (!save.done && journey.step('lights')?.shrine && Math.hypot(player.x - s.x, player.z - s.z) < 4.8) {
+    prompt = { text: 'Give the lights back', act: () => { save.done = true; for (let k = 0; k < 4; k++) burst([s.x, s.y + k * 1.4, s.z], 50); audio.fanfare(); ui.banner('The Twelve Lights', 'The first wind wakes'); journey.check(); store(); } };
+  }
+  if (!prompt && combat.danger <= 0) { const t = things.within(player); if (t) prompt = { text: t.text, act: () => USE[t.kind](t.ref) }; }
+}
+// What happens to the things one can touch
+const stoop = () => { gesture = { name: 'stoop', t: 0, dur: 0.75 }; };
+const USE = {
+  folk: o => greet(o),
+  chest(c) { if (things.guarded(c)) { ui.toast('Someone is still guarding this.'); audio.tick(); return; } const r = journey.open(c); if (!r) return; stoop(); burst([c.x, c.y + 0.6, c.z], c.tier > 1 ? 60 : 30); audio.chime(c.tier > 1 ? 7 : 2); store(); },
+  herb(h) { if (journey.pick(h)) { stoop(); burst([h.x, h.y + 0.3, h.z], 8); if (h.kind === 'ore') audio.clang(1.3); else audio.footstep(); } },
+  lamp(l) { journey.find('lamps', l.id); burst([l.x, world.height(l.x, l.z) + 2.9, l.z], 24); audio.chime(journey.lamps.length); store(); },
+  hen(h) { journey.find('hens', h.id); stoop(); things.pen(h); audio.cluck(); store(); },
+  gear(g) { journey.find('gears', g.id); stoop(); burst([g.x, g.y + 0.5, g.z], 24); audio.clang(0.9); store(); },
+  letter(l) { journey.find('letters', l.id); stoop(); burst([l.x, l.y, l.z], 20); audio.chime(4); store(); },
+  stone(s) { converse({ who: { name: s.title }, at: s, tall: 1.2, lines: s.text, end: () => { if (journey.find('stones', s.id)) { audio.chime(1); ui.toast('Kept in your handbook.'); } } }); },
+  bench() { converse({ who: { name: 'A bench' }, lines: ['The wood is warm. How long will you sit?'], choices: [['Until morning', 7], ['Until noon', 12], ['Until evening', 18.2], ['Until night', 22]].map(([label, h]) => ({ label, act: () => rest(h) })).concat({ label: 'Get up again', act: () => {} }) }); },
+  pot() { screens.open('cook', { back: resume }); },
+  board(b) {
+    const d = journey.business('board');
+    if (d) converse({ who: { name: 'Notice board' }, at: b, tall: 1.4, lines: [`"${QUESTS[d.id].text}"`], choices: [{ label: 'Take the notice', act: () => journey.begin(d.id) }, { label: 'Leave it', act: () => {} }] });
+    else converse({ who: { name: 'Notice board' }, at: b, tall: 1.4, lines: [journey.active().some(id => QUESTS[id].giver === 'board') ? 'The notice you took has left a paler square on the wood.' : '"For sale: one kite. Reason: see sky." There is nothing here for you today.'] });
+  },
+};
+function rest(h) { const d = ((h - hour) % 24 + 24) % 24 || 24; hour = h; journey.clock += d; combat.heal(); fade = 0; ui.toast('You feel rested. The party is healthy again.'); store(); }
+// at: who or what is spoken to; choices: { label, act } offered after the last line
+function converse(t) {
+  talk = { line: -1, tall: 1.35, since: time, ...t }; prompt = null;
+  if (t.at) player.yaw = Math.atan2(t.at.x - player.x, t.at.z - player.z);
+  player.vx = player.vz = player.speed = 0; show('talk'); speak();
+}
+function greet(o) {
+  const { id, f } = o, b = journey.business(id), bye = { label: 'Goodbye', act: () => {} }, service = {
+    shop: { label: 'Show me what you have', act: () => screens.open('shop', { back: resume }) }, smith: journey.isDone('forge') && { label: 'Improve a weapon', act: () => screens.open('smith', { back: resume }) }, inn: { label: 'A room until morning', act: () => rest(7) },
+  }[f.service];
+  if (b?.kind === 'step') return converse({ who: f, id, at: o, lines: b.lines, end: () => journey.heard(b.id) });
+  if (b) return converse({ who: f, id, at: o, lines: b.lines, choices: [{ label: 'I will do it', act: () => { journey.begin(b.id); if (b.id === 'hens') things.loose(); store(); } }, ...(service ? [service] : []), { label: 'Not now', act: () => {} }] });
+  const list = f.chat[save.done ? 1 : 0]; o.said = (o.said ?? -1) + 1;
+  converse({ who: f, id, at: o, lines: [list[o.said % list.length]], choices: service ? [service, bye] : null });
+}
+function welcome(id) {
+  combat.join(id); ui.banner('New companion', CAST[id].name); ui.toast(`Press ${combat.party.findIndex(m => m.id === id) + 1} to play as ${CAST[id].name}.`); audio.fanfare();
+  burst([CAST[id].meet.x, player.y + 1, CAST[id].meet.z], 40); journey.check(); store();
+}
+function news() { // what changed in quests and bag
+  for (const e of journey.events.splice(0)) {
+    if (e.type === 'gain') { ui.gain(e.id, e.n); if (e.id === 'coins') audio.coin(); }
+    if (e.type === 'xp') combat.gain(e.n);
+    if (e.type === 'learn') ui.toast(`You can now cook: ${ITEMS[e.id].name}.`);
+    if (e.type === 'quest') { seek = 0; if (e.what === 'new') { ui.banner(QUESTS[e.id].main ? 'New chapter' : 'New quest', QUESTS[e.id].name); audio.chime(-3); } if (e.what === 'step') audio.chime(1); if (e.what === 'done') { ui.banner('Quest complete', QUESTS[e.id].name); audio.fanfare(); } }
   }
 }
 function speak() {
-  const who = CAST[talk.id], line = who.meet.lines[++talk.line];
-  audio.tick();
-  if (line) { ui.talk(who, line); return; }
-  combat.join(talk.id); ui.banner('New companion', who.name); ui.toast(`Press ${combat.party.findIndex(m => m.id === talk.id) + 1} to play as ${who.name}.`); audio.fanfare();
-  burst([who.meet.x, player.y + 1, who.meet.z], 40); talk = null; store(); resume();
+  const line = talk.lines[++talk.line], t = talk, last = talk.line >= talk.lines.length - 1;
+  audio.tick(); talk.since = time;
+  if (line) {
+    talk.mine = Array.isArray(line); ui.talk(talk.mine ? CAST[line[0]] : talk.who, talk.mine ? line[1] : line);
+    if (last && talk.choices) { ui.choices(talk.choices.map(c => ({ label: c.label, act: () => leave(t, c.act) }))); input.free(); }
+    return;
+  }
+  leave(t, t.end);
 }
+function leave(t, act) { audio.tick(); if (talk !== t) return; talk = null; act?.(); news(); store(); if (state === 'talk') resume(); }
 function burst(p, n) { for (let k = 0; k < n; k++) { const a = Math.random() * 6.28, u = Math.random() * 2 - 0.5, q = 0.8 + Math.random() * 2.4; sparks.push({ p: [...p], v: [Math.sin(a) * q, u * 2.2, Math.cos(a) * q], t: 0, life: 0.7 + Math.random() * 0.9 }); } }
 
 // Where the stick or keys point, in the world
@@ -174,8 +260,16 @@ function told(e) { // something happened in the fight
   if (e.type === 'refuse') ui.toast(e.text);
   if (e.type === 'fall') ui.toast(`${CAST[e.id].name} has fallen. A waystone will bring her back.`);
   if (e.type === 'level') { ui.banner('Level up', `Level ${e.level}`); audio.fanfare(); burst([player.x, player.y + 1, player.z], 60); store(); }
+  if (e.type === 'die') journey.slain(e.kind);
+  if (e.type === 'mark') wakeSeal(world.seals[e.id], e.el);
   if (e.type === 'clear') { ui.toast('This place is quiet again.'); store(); }
   if (e.type === 'wiped') { down = 2.6; ui.banner('The wind goes still', 'Rest a while'); }
+}
+function wakeSeal(s, el) {
+  if (journey.seals.includes(s.id)) return;
+  if (journey.step('voices')?.seals && s.el === el) { journey.find('seals', s.id); combat.marks = combat.marks.filter(m => m.id !== s.id); burst([s.x, s.y + 1.6, s.z], 50); audio.cast(el); audio.chime(s.id * 2); store(); return; }
+  if (time - hummed < 2.5) return; hummed = time;
+  ui.toast(!journey.step('voices')?.seals ? 'The stone hums. Someone who reads old stones may know more.' : `This stone wants ${s.el}. ${{ Gale: "Liora's skill", Ember: "Seraphine's skill", Tide: "Maren's pages", Bloom: "Fenna's drawn bow or her skill" }[s.el]} would reach it.`); audio.chime(-9);
 }
 function wake() { // back on her feet at the nearest waystone
   const near = world.waystones.filter(w => save.open.includes(w.id)).sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z))[0];
@@ -189,6 +283,7 @@ function play(dt) {
   const how = down > 0 ? { lock: true, act: { name: 'raise', t: 0.2 } } : combat.control(dt, player, move, norm(sub(add(cam.eye, look3, 30), from3)));
   how.act &&= { ...how.act, pitch: how.act.name === 'aim' ? Math.asin(look3[1]) : 0 };
   if (jump && combat.act) { if (combat.act.t < combat.act.open || combat.act.burst) jump = false; else combat.act = null; }
+  if (gesture) { gesture.t += dt; if (gesture.t > gesture.dur || how.act || player.mode !== 'ground') gesture = null; else { how.act = { name: gesture.name, t: gesture.t / gesture.dur }; how.lock = true; } }
   acting = how;
   const steps = Math.max(1, Math.ceil(dt * 90)), go = how.lock ? { x: 0, z: 0 } : move;
   for (let k = 0; k < steps; k++) {
@@ -201,14 +296,18 @@ function play(dt) {
   for (const e of combat.events.splice(0)) told(e);
   for (const f of friends()) { const dx = player.x - f.x, dz = player.z - f.z, d = Math.hypot(dx, dz); if (d < 0.6 && d > 1e-3) { player.x += dx / d * (0.6 - d); player.z += dz / d * (0.6 - d); } }
   if (combat.party.some(m => m.hp < m.max) && combat.danger <= 0 && world.waystones.some(w => save.open.includes(w.id) && Math.hypot(player.x - w.x, player.z - w.z) < 3.2)) { combat.heal(); audio.chime(3); burst([player.x, player.y + 1, player.z], 30); ui.toast('The waystone restores your party.'); }
+  for (const e of things.update(dt, player)) { if (e.type === 'cluck') audio.cluck(); if (e.type === 'lead') { audio.chime(e.i * 2); burst([e.x, e.y, e.z], 14); } if (e.type === 'home') { audio.fanfare(); burst([e.x, e.y, e.z], 50); ui.toast('The wisp is home. It has left you something.'); store(); } }
+  const letter = things.caught(player); if (letter) USE.letter(letter);
+  journey.arrive(player.x, player.z); news();
+  if ((seek -= dt) <= 0) { seek = 0.3; goal = journey.tracked && things.goal(journey.tracked, player, friends(), astray()); marks = signs(); }
   audio.fight = lerp(audio.fight, combat.danger > 0 ? 1 : 0, ease(1.5, dt));
   jump = drop = false;
-  hour = (hour + dt * HOURS_PER_SECOND) % 24;
+  hour = (hour + dt * HOURS_PER_SECOND) % 24; journey.clock += dt * HOURS_PER_SECOND;
 
   for (const l of world.lights) if (!save.found.includes(l.id) && Math.hypot(l.x - player.x, l.y - player.y - 0.9, l.z - player.z) < 1.5) {
     save.found.push(l.id); burst([l.x, l.y, l.z], 36); audio.chime(save.found.length % 7);
-    ui.toast(save.found.length < world.lights.length ? `Light found: ${save.found.length} of ${world.lights.length}` : 'All twelve lights are with you. Take them to the shrine on Windrest Heights.');
-    store();
+    ui.toast(save.found.length < world.lights.length ? `Light found: ${save.found.length} of ${world.lights.length}` : 'All twelve lights are with you.');
+    journey.check(); store();
   }
   look();
   const here = world.region(player.x, player.z);
@@ -229,11 +328,14 @@ function camera(dt) {
     // Drifts in behind her when nobody touches the camera
     if (time - looked > 2.2 && combat.danger <= 0 && player.speed > 3 && player.mode !== 'climb') cam.yaw = wrapAngle(cam.yaw + wrapAngle(player.yaw - cam.yaw) * dt * 0.55);
   }
-  if (state === 'talk') { // both of them, seen from the side
-    const f = CAST[talk.id].meet, a = [player.x, player.y + 1.35, player.z], b = [f.x, world.floor(f.x, f.z, player.y + 2) + 1.35, f.z], d = norm([b[0] - a[0], 0, b[2] - a[2]]), side = [d[2], 0, -d[0]], q = ease(4, dt);
-    const at = add(mix(a, b, 0.72), side, 0.0), eye = add(add(at, d, -2.1), side, 1.35); eye[1] = Math.max(at[1] + 0.12, world.height(eye[0], eye[2]) + 0.3);
+  if (state === 'talk' && talk.at) { // both of them, seen from the side; the camera favours whoever speaks
+    const f = talk.at, h = talk.id && FOLK[talk.id]?.height ? 1.42 * (FOLK[talk.id].height < 0.8 ? 0.8 : FOLK[talk.id].height) - 0.05 : talk.tall, a = [player.x, player.y + 1.35, player.z], b = [f.x, world.height(f.x, f.z) + h, f.z], d = norm([b[0] - a[0], 0, b[2] - a[2]]), side = [d[2], 0, -d[0]], q = ease(4, dt);
+    const k = talk.mine ? -1 : 1, at = mix(a, b, talk.mine ? 0.12 : 0.88);
+    const spots = [1.05, -1.05, 0.7, -0.7].flatMap(s => [1.75, 1.25].map(far => { const e = add(add(at, d, -far * k), side, s); e[1] = Math.max(at[1] + 0.12, world.height(e[0], e[2]) + 0.3); return e; }));
+    const eye = spots.find(e => { for (let i = 1; i <= 8; i++) if (world.inside(...mix(at, e, i / 8), i > 1 ? 0.18 : 0.02)) return false; return true; }) || spots[0];
     cam.at = mix(cam.at, at, q); cam.eye = mix(cam.eye, eye, q); return;
   }
+  if (state === 'talk') return;
   if (state === 'title' || (from === 'title' && state !== 'play' && state !== 'menu')) {
     const a = START.yaw + 0.42 + Math.sin(time * 0.09) * 0.16, d = [Math.sin(a), 0, Math.cos(a)], side = [d[2], 0, -d[0]];
     cam.at = add([player.x, player.y + 1.18, player.z], side, -0.62); cam.eye = add(add(cam.at, d, 2.15), [0, 1, 0], 0.02 + Math.sin(time * 0.13) * 0.06);
@@ -264,9 +366,10 @@ function camera(dt) {
 
 const CLEAR = [0, 0, 0, 0], still = { uExpr: 0, uLine: 1, uHeadUp: [0, 1, 0] };
 function drawFigure(g, variant = '') {
-  const a = g.actor, c = GLOW[g.who.element], fire = g === hero && combat.infused > 0 && g.id === 'seraphine' && state !== 'character';
+  const a = g.actor, c = GLOW[g.who.element] || GLOW.Physical, fire = g === hero && combat.infused > 0 && g.id === 'seraphine' && state !== 'character';
   r.use('actor', variant); r.set({ uBones: a.palette, uFace: g.face, uExpr: a.face, uCam: cam.eye, uLine: 1, uHeadUp: a.axes('head')[1], uGlow: [...c, g.glow * 0.8], uGone: 0 });
   r.draw(g.mesh);
+  if (!g.weapon) return;
   r.set({ uBones: a.weapon, uGlow: fire ? [2.2, 0.8, 0.2, 0.55 + 0.2 * Math.sin(time * 9)] : g.grow < 1 ? [...c, (1 - g.grow) * 0.9] : CLEAR });
   r.draw(g.weapon);
   if (a.nock && g.armed && a.pull > 0.4) { const [from, to] = a.nock, d = norm(sub(to, from)); r.set({ uBones: bone(new Float32Array(12), 0, add(from, d, 0.37), d, a.axes('chest')[0]), uGlow: combat.aim >= 1 ? [...GLOW.Bloom, 0.8] : CLEAR }); r.draw(made.weapon.Arrow.mesh); }
@@ -284,14 +387,33 @@ function drawFight(variant, near = 110) {
   r.set({ uGone: 0 });
   for (const s of combat.shots) if (s.kind === 'arrow' || s.kind === 'rock') { const v = [s.vx, s.vy, s.vz], p = [s.x, s.y, s.z]; r.set({ uBones: s.kind === 'arrow' ? bone(new Float32Array(12), 0, p, v, [0.3, 1, 0.2]) : bone(new Float32Array(12), 0, p, [Math.sin(s.life * 7), Math.cos(s.life * 7), 0.3], [0, 0.2, 1], 1.15), uGlow: s.el === 'Bloom' ? [...GLOW.Bloom, 0.7] : CLEAR }); r.draw(made.weapon[s.kind === 'arrow' ? 'Arrow' : 'Rock'].mesh); }
 }
-const inWorld = () => [hero, ...friends().filter(f => Math.hypot(f.x - cam.eye[0], f.z - cam.eye[2]) < 70).map(f => figures[f.id]).filter(g => g.actor.weapon)];
-function drawProps(variant) { r.use('prop', variant); for (const m of [...scene.trees, ...scene.rocks, scene.ruins, scene.crystals]) r.draw(m); if (!variant) for (const m of scene.flowers) r.draw(m); }
+const inWorld = () => [hero, ...friends().filter(f => Math.hypot(f.x - cam.eye[0], f.z - cam.eye[2]) < 70).map(f => figures[f.id]).filter(g => g.actor.weapon), ...around];
+let around = []; // townspeople in view, with their distance in g.away
+function drawProps(variant) { r.use('prop', variant); for (const m of [...scene.trees, ...scene.rocks, scene.ruins, scene.town, scene.sails, scene.crystals, ...Object.values(scene.pieces)]) r.draw(m); if (!variant) for (const m of scene.flowers) r.draw(m); }
 
 function crystals() {
   const out = [], put = (x, y, z, s, turn, c) => out.push(x, y, z, s, turn, ...c);
   for (const w of world.waystones) put(w.x, w.y + 2.45 + Math.sin(time * 1.4) * 0.06, w.z, 1, time * 0.8, save.open.includes(w.id) ? [0.35, 1, 0.75] : [0.42, 0.5, 0.55]);
   const s = world.shrine; put(s.x, s.y + Math.sin(time) * 0.12, s.z, 1.7, time * 0.4, save.done ? [0.95, 0.85, 0.5] : [0.5, 0.75, 0.8]);
+  for (const o of world.seals) { const on = journey.seals.includes(o.id), c = GLOW[o.el].map(v => v * 0.62); put(o.x, o.y + 1.75 + (on ? Math.sin(time * 1.6 + o.id) * 0.07 : -0.05), o.z, 0.85, on ? time * 0.9 : 0.4, on ? c : c.map(v => v * 0.16 + 0.12)); }
   r.fill(scene.crystals, out);
+}
+function litter() { // chests, plants, hens and lost things near the camera
+  const out = {}, W = [1, 1, 1], put = (kind, x, y, z, s, turn, c = W) => { if (Math.hypot(x - cam.eye[0], z - cam.eye[2]) < 95) (out[kind] ||= []).push(x, y, z, s, turn, ...c); };
+  for (const c of world.chests) if (things.visible(c)) { const tone = c.tier > 1 ? [1.0, 0.76, 0.3] : [0.72, 0.62, 0.5]; put('chest', c.x, c.y, c.z, 1, c.turn, tone); put(journey.chests.includes(c.id) ? 'open' : 'lid', c.x, c.y + 0.46, c.z, 1, c.turn, tone); }
+  for (const h of world.herbs) if (journey.grown(h)) put(h.kind, h.x, h.y, h.z, h.scale, h.turn);
+  for (const h of things.hens) { const walk = h.speed > 0.1; put('hen', h.x, h.y + (walk ? Math.abs(Math.sin(h.t * h.speed * 5)) * 0.03 : 0), h.z, 1.05, h.yaw + (walk ? Math.sin(h.t * h.speed * 5) * 0.12 : 0), [[0.98, 0.95, 0.88], [0.78, 0.45, 0.26], [0.95, 0.9, 0.82], [0.5, 0.38, 0.32], [0.86, 0.6, 0.36]][h.id]); }
+  if (journey.step('mill')?.gears) for (const g of things.gears) if (!journey.gears.includes(g.id)) put('gear', g.x, g.y + 0.5 + Math.sin(time * 1.7 + g.id) * 0.06, g.z, 1, time + g.id);
+  if (journey.step('letters')?.letters) for (const l of things.letters) if (!journey.letters.includes(l.id)) put('letter', l.x, l.y + Math.sin(time * 1.4 + l.id) * 0.1, l.z, 1.3, time * 0.8 + l.id);
+  for (const k in scene.pieces) r.fill(scene.pieces[k], out[k] || []);
+}
+// The eight nearest lamps shine on what is around them
+function shine() {
+  const all = TOWN_LAMPS.map(l => [l.x, 2.85, l.z, 1]);
+  for (const id of journey.lamps) all.push([LAMPS[id].x, 2.85, LAMPS[id].z, 1.2]);
+  all.push([POT.x, 0.5, POT.z, 0.8 + Math.sin(time * 9) * 0.07]); if (journey.isDone('forge')) all.push([FORGE.x, 1.3, FORGE.z, 1.1 + Math.sin(time * 11) * 0.1]);
+  const near = all.map(l => [Math.hypot(l[0] - player.x, l[2] - player.z), l]).sort((a, b) => a[0] - b[0]).slice(0, 8);
+  near.forEach(([d, [x, y, z, w]], i) => lit.set([x, world.height(x, z) + y, z, w * (1 - smooth(60, 80, d))], i * 4)); r.frame.uLamps = lit;
 }
 function glows(env, dt) {
   const out = [], put = (p, s, c, kind = 0) => out.push(...p, s, ...c, kind), pulse = Math.sin(time * 2.2) * 0.1 + 1;
@@ -304,6 +426,17 @@ function glows(env, dt) {
   for (const w of world.waystones) if (save.open.includes(w.id)) put([w.x, w.y + 2.45, w.z], 1.3, [0.08, 0.28, 0.2]);
   if (save.done) { const s = world.shrine; put([s.x, s.y + 20, s.z], 20, [0.3, 0.32, 0.18], 2); put([s.x, s.y, s.z], 3, [0.4, 0.4, 0.2]); }
   for (const u of world.updrafts) { const y0 = world.height(u.x, u.z); if (Math.hypot(u.x - cam.eye[0], u.z - cam.eye[2]) > 130) continue; for (let k = 0; k < 34; k++) { const h = (k * 0.618 + time * (0.13 + k % 5 * 0.02)) % 1, a = k * 2.4 + h * 5 + time * 0.3, q = u.r * (0.35 + 0.6 * ((k * 0.37) % 1)); put([u.x + Math.sin(a) * q, y0 + h * u.top, u.z + Math.cos(a) * q], 0.75, scale([0.22, 0.42, 0.36], Math.sin(h * Math.PI) * (0.6 + env.night * 0.3)), 2); } }
+  for (const c of world.chests) if (!journey.chests.includes(c.id) && things.visible(c) && Math.hypot(c.x - cam.eye[0], c.z - cam.eye[2]) < 70) { const t = c.tier > 1 ? [0.5, 0.36, 0.12] : [0.16, 0.32, 0.26]; put([c.x, c.y + 0.5, c.z], 0.9, scale(t, 0.5 * pulse)); for (let k = 0; k < 3; k++) { const h = (time * 0.35 + k / 3 + c.id * 0.2) % 1; put([c.x + Math.sin(k * 2.1 + time) * 0.4, c.y + 0.2 + h * 1.2, c.z + Math.cos(k * 2.1 + time) * 0.4], 0.05, scale(t, 3 * (1 - h))); } }
+  for (const h of world.herbs) if (journey.grown(h) && Math.hypot(h.x - cam.at[0], h.z - cam.at[2]) < 22) put([h.x + 0.1, h.y + 0.38 + 0.06 * Math.sin(time * 2 + h.turn), h.z], 0.1 * (0.6 + 0.4 * Math.sin(time * 2.4 + h.turn * 5)), [1.0, 1.1, 0.9]);
+  for (const s of things.wisps) if (!s.done && Math.hypot(s.x - cam.eye[0], s.z - cam.eye[2]) < 80) { const q = [s.x + Math.sin(time * 2.1 + s.id) * 0.16, s.y + Math.sin(time * 3 + s.id) * 0.12, s.z]; put(q, 0.62, [0.3, 0.5, 1.1]); put(q, 0.24, [1.3, 1.5, 1.8]); for (let k = 0; k < 5; k++) { const a = time * 3 + k * 1.26; put(add(q, [Math.sin(a) * 0.28, Math.cos(a * 1.3) * 0.14 - 0.05 * k, Math.cos(a) * 0.28]), 0.07, [0.5, 0.8, 1.5]); } }
+  if (journey.step('mill')?.gears) for (const g of things.gears) if (!journey.gears.includes(g.id)) { put([g.x, g.y + 0.5, g.z], 0.8, [0.42, 0.3, 0.1]); put([g.x, g.y + 5, g.z], 5, scale([0.16, 0.12, 0.05], smooth(8, 30, Math.hypot(g.x - cam.eye[0], g.z - cam.eye[2]))), 2); }
+  if (journey.step('letters')?.letters) for (const l of things.letters) if (!journey.letters.includes(l.id)) { put([l.x, l.y, l.z], 0.8 * pulse, [0.4, 0.36, 0.26]); put([l.x, l.y + 5, l.z], 5, scale([0.14, 0.13, 0.1], smooth(10, 40, Math.hypot(l.x - cam.eye[0], l.z - cam.eye[2]))), 2); }
+  for (const o of world.seals) if (journey.seals.includes(o.id)) put([o.x, o.y + 1.75, o.z], 1.1, scale(GLOW[o.el], 0.16));
+  // Flames
+  const flame = (x, y, z, n, s) => { if (Math.hypot(x - cam.eye[0], z - cam.eye[2]) < 60) { put([x, y + 0.1, z], 0.75 * s, [0.42, 0.17, 0.04]); for (let k = 0; k < n; k++) { const h = (time * (0.9 + k % 3 * 0.2) + k * 0.37) % 1; put([x + Math.sin(k * 2.4) * 0.24 * s * (1 - h * 0.6), y + h * 0.6 * s, z + Math.cos(k * 2.4) * 0.24 * s * (1 - h * 0.6)], 0.17 * s * (1 - h), [1.7, 0.75 * (1 - h * 0.6), 0.16]); } } };
+  flame(POT.x, world.height(POT.x, POT.z) + 0.1, POT.z, 12, 0.8); if (journey.isDone('forge')) flame(FORGE.x, world.height(FORGE.x, FORGE.z) + 0.85, FORGE.z, 16, 1.1);
+  for (const id of journey.lamps) { const l = LAMPS[id]; put([l.x, world.height(l.x, l.z) + 2.85, l.z], 0.42, [1.5, 0.85, 0.32]); put([l.x, world.height(l.x, l.z) + 2.85, l.z], 1.5, scale([0.4, 0.22, 0.08], 0.35 + env.night)); }
+  if (env.night > 0.05) for (const l of TOWN_LAMPS) put([l.x, world.height(l.x, l.z) + 2.85, l.z], 1.6, scale([0.42, 0.23, 0.08], env.night));
   // Pollen by day, fireflies by night, always around the camera
   for (let k = 0; k < 90; k++) {
     const R = 26, wrap = (v, c) => v + Math.round((c - v) / R) * R, x = wrap((k * 7.31) % R + Math.sin(time * 0.3 + k) * 1.4 + time * 0.25, cam.at[0]), z = wrap((k * 11.7) % R + Math.cos(time * 0.27 + k * 2) * 1.4, cam.at[2]), g = Math.max(0, world.height(x, z));
@@ -329,24 +462,27 @@ function viewUniforms(fov, aspect) {
 }
 function lightUniforms(env, far) { Object.assign(r.frame, { uSun: env.dir, uSunCol: env.sun, uSkyCol: env.sky, uGndCol: env.ground, uFogCol: env.fog, uTopCol: env.top, uNight: env.night, uFar: far, uTime: time, uNoise: scene.noise, uStudio: 0 }); }
 
+const seen = (g, f) => g.away == null || g.away < 4 || dot(sub(g.actor.pos[0], cam.eye), f) > g.away * 0.35;
 function drawWorld(dt) {
   const env = daylight(hour), aspect = r.canvas.width / r.canvas.height, q = quality();
   if (state === 'title') env.dir = norm([0.62, 0.52, -0.6]); // sunlight on her face
   lightUniforms(env, 330);
   Object.assign(r.frame, { uPlayer: [player.x, player.y, player.z], uSize: SIZE, uHeight: scene.height, uGround: scene.ground, uLeaf: scene.leaf });
-  crystals();
+  gust = lerp(gust, save.done ? 1 : 0, ease(0.4, dt)); spin += dt * gust * 1.1; Object.assign(r.frame, { uSpin: spin, uBreeze: lerp(0.4, 1.15, gust) });
+  crystals(); litter(); shine();
   const focus = norm(sub(cam.at, cam.eye)), centre = add(cam.at, [focus[0], 0, focus[2]], SHADOW_REACH * 0.42);
   r.shadows(centre, env.dir, () => {
     r.cull('back');
     r.use('terrainDepth'); for (const c of scene.chunks) if (Math.hypot(c.x - centre[0], c.z - centre[2]) < SHADOW_REACH + CHUNK * 1.4) r.draw(scene.terrain, c.first, c.count);
-    r.cull(null); drawProps('DEPTH'); for (const g of inWorld()) drawFigure(g, 'DEPTH'); drawFight('DEPTH', SHADOW_REACH * 1.3);
+    r.cull(null); drawProps('DEPTH'); for (const g of inWorld()) if (!(g.away > 26)) drawFigure(g, 'DEPTH'); drawFight('DEPTH', SHADOW_REACH * 1.3);
   });
 
   const { f, right } = viewUniforms(FOV, aspect);
   r.begin(); r.cull('back');
   const cast = inWorld();
-  for (const g of cast) drawFigure(g); drawFight('');
-  r.cull('front'); r.recede(true); for (const g of cast) drawFigure(g, 'LINE'); drawFight('LINE', 40); r.recede(false);
+  const aside = state === 'talk' && talk.at && !talk.mine; // the camera looks past her shoulder
+  for (const g of cast) if (seen(g, f) && !(aside && g === hero)) drawFigure(g); drawFight('');
+  r.cull('front'); r.recede(true); for (const g of cast) if (!(g.away > 24) && seen(g, f) && !(aside && g === hero)) drawFigure(g, 'LINE'); drawFight('LINE', 40); r.recede(false);
   r.cull(null); drawProps('');
   const range = q.range, ahead = add(cam.eye, [f[0], 0, f[2]], range * 0.36);
   r.use('grass'); r.set({ uCentre: ahead, uRange: range }); r.draw(scene.grass, 0, scene.grass.count, q.tufts);
@@ -375,7 +511,7 @@ function drawStudio(aspect, g, portrait = false) {
   cam.at = [portrait ? 0 : aspect > 1.2 ? 0.04 : 0, h, 0]; cam.eye = [cam.at[0], h + lerp(0.1, 0.02, z), d];
   viewUniforms(FOV * 0.86, aspect);
   r.begin(); r.cull('back'); drawFigure(g); r.cull('front'); r.recede(true); drawFigure(g, 'LINE'); r.recede(false); r.cull(null); r.sky();
-  if (!portrait) { r.blend('add'); r.use('wing'); r.set({ uModel: wingMatrix(g.actor, 0.62), uOpen: 0.42 * (1 - z) }); if (z < 0.9) r.draw(scene.wings); }
+  if (!portrait && g.weapon) { r.blend('add'); r.use('wing'); r.set({ uModel: wingMatrix(g.actor, 0.62), uOpen: 0.42 * (1 - z) }); if (z < 0.9) r.draw(scene.wings); }
   r.finish(1);
 }
 
@@ -412,6 +548,13 @@ function step(dt, raw = dt) {
       const near = Math.hypot(f.x - player.x, f.z - player.z) < 7, g = figures[f.id], y = world.floor(f.x, f.z, 999), to = near ? Math.atan2(player.x - f.x, player.z - f.z) : f.yaw;
       g.turn = wrapAngle((g.turn ?? f.yaw) + wrapAngle(to - (g.turn ?? f.yaw)) * ease(4, dt)); g.update(dt, { ...STAND, x: f.x, y, z: f.z, yaw: g.turn, ground: (x, z) => world.floor(x, z, y + 0.3) }, false, time);
     }
+    if (state === 'talk') things.update(dt, player, talk.id);
+    around = [];
+    for (const o of things.people) {
+      const g = figures[o.id], d = Math.hypot(o.x - cam.eye[0], o.z - cam.eye[2]); if (d > 85) continue;
+      const speaks = talk?.id === o.id && !talk.mine && time - talk.since < 2.2, act = speaks ? { name: 'explain', t: (time - talk.since) / 2.2 } : o.f.pose && o.speed < 0.1 ? { name: o.f.pose, t: 0.5 + 0.5 * Math.sin(time * 1.4 + o.x) } : null;
+      g.away = d; around.push(g); if (d < 45 || !g.set || Math.floor(time * 60) % 3 === 0) { g.set = true; g.update(d < 45 ? dt : dt * 3, { ...STAND, x: o.x, y: o.y, z: o.z, yaw: o.yaw, speed: o.speed / (o.f.height || 1), act, calm: true, ground: (x, z) => world.floor(x, z, o.y + 0.3) }, false, time); }
+    }
     const drag = state !== 'play' ? 1 : combat.act?.burst && !combat.act.done ? 0 : combat.slow > 0 ? 0.22 : slow;
     for (const e of combat.enemies) if (Math.hypot(e.x - player.x, e.z - player.z) < 100) beast(e).update(dt * drag, e);
     fx.update(dt * slow); fx.live(combat, state === 'play' ? dt * drag : 0);
@@ -422,14 +565,34 @@ function step(dt, raw = dt) {
   if (state === 'play') {
     const over = $('#overlay'), W = over.width, H = over.height, v = r.frame.uView, see = p => { const w = v[3] * p[0] + v[7] * p[1] + v[11] * p[2] + v[15]; return w < 0.2 ? null : [((v[0] * p[0] + v[4] * p[1] + v[8] * p[2] + v[12]) / w * 0.5 + 0.5) * W, (0.5 - (v[1] * p[0] + v[5] * p[1] + v[9] * p[2] + v[13]) / w * 0.5) * H, w]; };
     fx.overlay(over.getContext('2d'), W, H, W / innerWidth * clamp(innerHeight / 900, 0.75, 1.4), combat, player, see);
+    labels(over.getContext('2d'), W, H, W / innerWidth * clamp(innerHeight / 900, 0.75, 1.4), see);
     const at = (see(add([player.x, player.y + 1.45, player.z], norm(r.frame.uRight), 0.52)) || [0, 0]).slice(0, 2).map(q => q * innerWidth / W);
-    const all = save.found.length === world.lights.length;
-    const waiting = friends();
-    ui.hud({ player, hour, combat, friends: waiting, act: key, region: region || 'Aurel Isle', found: save.found, total: world.lights.length, stones: world.waystones, lights: world.lights, open: save.open, prompt: prompt?.text, view: cam.yaw, screenAt: at.map(v => v - 27), goal: save.done ? 'The wind is back. The island is yours to explore.' : all ? 'Take the lights to the shrine on Windrest Heights.' : `Find the drifting lights: ${save.found.length} of ${world.lights.length}${waiting.length ? `. Someone is waiting at ${waiting[0].place}.` : ''}` });
+    const waiting = friends(), id = journey.tracked, step3 = id && journey.step(id), n = step3 && journey.progress(id);
+    ui.hud({ goal, folk: marks, player, hour, combat, friends: waiting, act: key, region: region || 'Aurel Isle', found: save.found, total: world.lights.length, stones: world.waystones, lights: world.lights, open: save.open, prompt: prompt?.text, view: cam.yaw, screenAt: at.map(v => v - 27), quest: step3 && { name: QUESTS[id].name, text: step3.text + (n ? ` (${n[0]} of ${n[1]})` : step3.give && !journey.has(step3.give) ? '. Something you promised is missing' : ''), pips: !!step3.lights, far: goal ? `${Math.round(Math.hypot(goal.x - player.x, goal.z - player.z))} m` : '' } });
     // Step the automatic quality down on slow machines
     slowness = clamp(slowness + (raw > 0.031 ? raw : -raw * 1.5), 0, 9);
     if (settings.quality < 0 && auto > 0 && slowness > 4) { auto--; slowness = 0; resize(); }
   }
+}
+
+// Names, quest signs and the way to the next goal, over the 3D view
+function labels(c, W, H, k, see) {
+  c.textAlign = 'center'; c.lineJoin = 'round';
+  const write = (text, x, y, size, color) => { c.font = `600 ${size * k}px "Palatino Linotype", Palatino, Georgia, serif`; c.lineWidth = size * k * 0.22; c.strokeStyle = 'rgba(10,28,30,.8)'; c.strokeText(text, x, y); c.fillStyle = color; c.fillText(text, x, y); };
+  for (const o of things.people) {
+    const d = Math.hypot(o.x - player.x, o.z - player.z), m = marks.find(q => q.name === o.f.name); if (d > (m ? 34 : 9) || combat.danger > 0) continue;
+    const s = see([o.x, o.y + 1.86 * (o.f.height || 1) + (o.f.bigHead ? 0.12 : 0), o.z]); if (!s) continue;
+    if (d < 9) { c.globalAlpha = 1 - smooth(6.5, 9, d); write(o.f.name, s[0], s[1], 17, '#f7f0e0'); }
+    if (m) { c.globalAlpha = 1 - smooth(28, 34, d); write(m.sign, s[0], s[1] - (d < 9 ? 22 : 4) * k + Math.sin(time * 3) * 2 * k, 32, m.main ? '#ffd25a' : '#9fdcff'); }
+  }
+  c.globalAlpha = 1;
+  if (!goal || combat.danger > 0) return;
+  const far = Math.hypot(goal.x - player.x, goal.z - player.z); if (far < 3.5) return;
+  const p = [goal.x, goal.y + goal.high, goal.z], s = see(p), v = r.frame.uView, sx = v[0] * p[0] + v[4] * p[1] + v[8] * p[2] + v[12], sy = v[1] * p[0] + v[5] * p[1] + v[9] * p[2] + v[13];
+  let x, y, off = false; const mx = W * 0.4, my = H * 0.36;
+  if (s && Math.abs(s[0] - W / 2) < mx && Math.abs(s[1] - H / 2) < my) [x, y] = s; else { const a = Math.atan2(s ? s[1] - H / 2 : Math.max(H * 0.2, -sy), s ? s[0] - W / 2 : sx), q = Math.min(mx / Math.abs(Math.cos(a) || 1e-6), my / Math.abs(Math.sin(a) || 1e-6)); x = W / 2 + Math.cos(a) * q; y = H / 2 + Math.sin(a) * q; off = true; }
+  c.globalAlpha = smooth(3.5, 7, far) * (off ? 0.75 : 0.95); c.save(); c.translate(x, y); c.rotate(Math.PI / 4); const z = 8 * k; c.fillStyle = '#ffd25a'; c.strokeStyle = 'rgba(10,28,30,.85)'; c.lineWidth = 2.5 * k; c.strokeRect(-z, -z, z * 2, z * 2); c.fillRect(-z, -z, z * 2, z * 2); c.fillStyle = '#5a3c08'; c.fillRect(-z * 0.35, -z * 0.35, z * 0.7, z * 0.7); c.restore();
+  c.font = `700 ${13 * k}px "Segoe UI", system-ui, sans-serif`; c.lineWidth = 3 * k; c.strokeStyle = 'rgba(10,28,30,.85)'; c.strokeText(`${Math.round(far)} m`, x, y + 27 * k); c.fillStyle = '#fff3d0'; c.fillText(`${Math.round(far)} m`, x, y + 27 * k); c.globalAlpha = 1;
 }
 
 const breathe = () => new Promise(f => setTimeout(f, 0));
@@ -438,7 +601,7 @@ async function load() {
   const begin = $('#begin');
   await breathe();
   world = new World();
-  const casting = sculptAll(r, [...['liora', 'fenna', 'maren', 'seraphine'].map(id => ['cast', id]), ...Object.keys(KINDS).map(id => ['creature', id]), ...['Book', 'Spear', 'Sword', 'Bow', 'Arrow', 'Rock'].map(id => ['weapon', id])], location.hash === '#debug' ? null : `fairy-passions-models-${VERSION}`, (n, all) => { begin.textContent = `Waking the island\u2026 ${Math.round(n / all * 100)}%`; });
+  const casting = sculptAll(r, [...['liora', 'fenna', 'maren', 'seraphine'].map(id => ['cast', id]), ...Object.keys(FOLK).map(id => ['folk', id]), ...Object.keys(KINDS).map(id => ['creature', id]), ...['Book', 'Spear', 'Sword', 'Bow', 'Arrow', 'Rock'].map(id => ['weapon', id])], location.hash === '#debug' ? null : `fairy-passions-models-${VERSION}`, (n, all) => { begin.textContent = `Waking the island\u2026 ${Math.round(n / all * 100)}%`; });
   casting.catch(() => {}); // reported below
   begin.textContent = 'Planting trees\u2026'; await breathe();
   scene = buildScenery(r, world, QUALITY.at(-1).tufts);
@@ -446,8 +609,9 @@ async function load() {
   scene.noise = r.texture(256, 256, noiseTexture(), { repeat: true, mips: true }); scene.leaf = r.texture(256, 256, leafTexture(), { mips: true });
   ui.setMap(drawMap(world));
   made = await casting; await breathe();
-  for (const id of IDS) { figures[id] = new Figure(r, id, made); await breathe(); }
-  hero = figures.liora; combat = new Combat(world);
+  for (const id of [...IDS, ...Object.keys(FOLK)]) { figures[id] = new Figure(r, id, made); await breathe(); }
+  hero = figures.liora; combat = new Combat(world); things = new Things(world, combat); combat.havens = [TOWN, { ...FOLK.quill, r: 9 }]; setOut();
+  try { slot = clamp(Math.floor(+localStorage.getItem(SLOT_KEY)) || 0, 0, 2); if (!read()) slot = [0, 1, 2].find(i => read(i)) ?? 0; } catch { /* storage may be blocked */ }
   place(START);
   $('#version').textContent = `Version ${VERSION}`;
   // Portraits are snapshots of the models
@@ -459,7 +623,7 @@ async function load() {
   begin.disabled = false; begin.textContent = 'Click to begin';
   begin.onclick = () => { audio.unlock(); intro = new Intro(audio); show('intro'); };
   show('gate');
-  if (location.hash === '#debug') window.game = { step, combat, fx, figures, key, friends, setShown(id, t) { shown = id; tab = t; ui.character(id, t, combat, () => {}); }, start, title, place, openCharacter, openMap, openMenu, openSettings, show, cam, studio, save: () => save, world, input, settings, resize, r, set hour(h) { hour = h; }, get player() { return player; }, get hero() { return hero; } };
+  if (location.hash === '#debug') window.game = { get journey() { return journey; }, things, screens, news, labels, get talk() { return talk; }, step, combat, fx, figures, key, friends, setShown(id, t) { shown = id; tab = t; ui.character(id, t, combat, () => {}); }, start, title, place, openCharacter, openMap, openMenu, openSettings, show, cam, studio, save: () => save, world, input, settings, resize, r, set hour(h) { hour = h; }, get player() { return player; }, get hero() { return hero; } };
   requestAnimationFrame(t => { last = t; frame(t); });
 }
 $('#intro').addEventListener('click', () => { if (state === 'intro' && intro?.t > 0.4) endIntro(); });

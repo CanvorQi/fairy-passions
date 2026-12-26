@@ -53,7 +53,7 @@ export class Input {
 
   captured() { return document.pointerLockElement === this.view; }
   capture() { try { this.view.requestPointerLock()?.catch?.(() => { this.refused = true; }); } catch { this.refused = true; } }
-  free() { if (this.captured()) document.exitPointerLock(); }
+  free() { if (this.captured()) { this.freed = true; document.exitPointerLock(); } }
   release() { this.keys.clear(); this.stick = [0, 0]; }
   held(...codes) { return codes.some(c => this.keys.has(c)); }
 

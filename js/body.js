@@ -23,14 +23,19 @@ const J = Object.fromEntries(BONES.map(([n, , p]) => [n, p]));
 
 // ---------- Anatomy ----------
 
+// Differences between people, set while a model is made. The playable cast uses these defaults
+export const stature = { bust: 1, belly: 0, broad: 0 };
+
 export function torso(p) {
   const m = [Math.abs(p[0]), p[1], p[2]];
-  let d = ellipsoid(p, [0, 1.25, -0.012], [0.122, 0.165, 0.086]);
-  d = smin(d, ellipsoid(p, [0, 1.085, -0.002], [0.098, 0.13, 0.072]), 0.05);
-  d = smin(d, ellipsoid(p, [0, 0.955, -0.006], [0.146, 0.1, 0.098]), 0.07);
+  const { bust, belly, broad } = stature;
+  let d = ellipsoid(p, [0, 1.25, -0.012], [0.122 + broad * 0.014, 0.165, 0.086 + broad * 0.008]);
+  d = smin(d, ellipsoid(p, [0, 1.085, -0.002], [0.098 + broad * 0.016, 0.13, 0.072 + broad * 0.008]), 0.05);
+  d = smin(d, ellipsoid(p, [0, 0.955, -0.006], [0.146 - broad * 0.012, 0.1, 0.098]), 0.07);
   d = smin(d, ellipsoid(m, [0.066, 0.925, -0.052], [0.078, 0.085, 0.07]), 0.04);
-  d = smin(d, ellipsoid(m, [0.058, 1.252, 0.062], [0.058, 0.06, 0.05]), 0.03);
-  d = smin(d, cone(m, [0.03, 1.402, -0.018], [0.142, 1.386, -0.01], 0.036, 0.04), 0.05);
+  if (bust) d = smin(d, ellipsoid(m, [0.058, 1.252, 0.062], [0.058, 0.06, 0.05]), 0.03);
+  if (belly) d = smin(d, ellipsoid(p, [0, 1.075, 0.045], [0.118 * belly, 0.125 * belly, 0.092 * belly]), 0.05);
+  d = smin(d, cone(m, [0.03, 1.402, -0.018], [0.142, 1.386, -0.01], 0.036 + broad * 0.004, 0.04 + broad * 0.007), 0.05);
   return smin(d, cone(p, [0, 1.37, -0.02], [0, 1.53, 0], 0.046, 0.041), 0.04);
 }
 export const leg = s => p => {
@@ -40,8 +45,8 @@ export const leg = s => p => {
   return smin(d, ellipsoid(p, [s * 0.078, 0.345, -0.022], [0.043, 0.11, 0.046]), 0.04);
 };
 export const arm = s => {
-  const a = shoulder(s), b = elbow(s), c = wrist(s), mid = add(a, armDir(s), 0.1), belly = add(b, armDir(s), 0.06);
-  return p => smin(smin(cone(p, a, b, 0.042, 0.033), cone(p, b, c, 0.033, 0.0225), 0.02), Math.min(len(sub(p, mid)) - 0.041, len(sub(p, belly)) - 0.035), 0.03);
+  const a = shoulder(s), b = elbow(s), c = wrist(s), mid = add(a, armDir(s), 0.1), belly = add(b, armDir(s), 0.06), k = stature.broad * 0.007;
+  return p => smin(smin(cone(p, a, b, 0.042, 0.033), cone(p, b, c, 0.033, 0.0225), 0.02), Math.min(len(sub(p, mid)) - 0.041, len(sub(p, belly)) - 0.035), 0.03) - k;
 };
 
 // Skull, jaw, chin, nose, lips and eye sockets; hair is fitted to this, without the ears
