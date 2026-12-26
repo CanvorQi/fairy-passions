@@ -5,10 +5,11 @@ import { Combat } from '../js/combat.js';
 import { Journey } from '../js/quests.js';
 import { Things } from '../js/things.js';
 import { FOLK } from '../js/folk.js';
-import { PEOPLE } from '../js/people.js';
+import { PEOPLE as TOWN } from '../js/people.js';
+import { COASTPEOPLE } from '../js/coastpeople.js';
 import { pieces, townMesh } from '../js/town.js';
 
-const world = new World(), combat = new Combat(world), fresh = () => { const j = new Journey({}, () => ({ lights: 0, friends: 0, done: false })), t = new Things(world, combat); t.restart(j); return { j, t }; };
+const PEOPLE = { ...TOWN, ...COASTPEOPLE }, world = new World(), combat = new Combat(world), fresh = () => { const j = new Journey({}, () => ({ lights: 0, friends: 0, done: false })), t = new Things(world, combat); t.restart(j); return { j, t }; };
 const player = (x, z) => ({ x, z, y: world.floor(x, z, world.height(x, z) + 1), yaw: 0, speed: 0, mode: 'ground', vx: 0, vz: 0 });
 
 test('everyone in town has a sound model', () => {

@@ -1,6 +1,7 @@
 // Aurel Isle: terrain, places and everything standing on it. No drawing here, so it can be tested in Node.
 import { clamp, lerp, rng, smooth } from './math.js';
 import { BENCHES, BOARD, CHESTS, CLUTTER, FENCES, FORGE, FOUNTAIN, HERBS, HOUSES, LAMPS, LANES, MILL, POT, SEALS, STONES, TOWN, TOWN_LAMPS, at as inTown } from './places.js';
+import { JETTY } from './coast.js';
 
 export const SIZE = 384, HALF = SIZE / 2, N = SIZE + 1, EDGE = 176; // one height sample per metre
 export const START = { x: 4, z: 98, yaw: Math.PI };
@@ -26,7 +27,7 @@ export function pathDistance(x, z, paths = PATHS) {
 }
 
 // Flat-topped rock with cliffs all around, except for a walkable slope on one side
-function mesa(x, z, cx, cz, r, h, cliff, rampAngle, rampWidth, rampLength) {
+export function mesa(x, z, cx, cz, r, h, cliff, rampAngle, rampWidth, rampLength) {
   const dx = x - cx, dz = z - cz, a = Math.atan2(dx, dz), d = Math.hypot(dx, dz) + (fbm(x * 0.07 + 40, z * 0.07, 3) - 0.5) * r * 0.42;
   const off = Math.abs(Math.atan2(Math.sin(a - rampAngle), Math.cos(a - rampAngle)));
   const w = rampWidth ? lerp(rampLength, cliff, smooth(rampWidth, rampWidth + 0.35, off)) : cliff;
@@ -61,17 +62,25 @@ const REGIONS = [
   { name: 'Vesper Ruins', x: -76, z: 34, r: 30 }, { name: 'Mirror Lake', x: 60, z: 34, r: 34 }, { name: 'The Lone Needle', x: 92, z: -46, r: 24 },
   { name: 'Windrest Heights', x: -20, z: -54, r: 48 }, { name: 'Lighthouse Meadow', x: 4, z: 92, r: 38 },
 ];
+const AREAS = [['Vesper Ruins', -84, 58], [TOWN.name, TOWN.x, TOWN.z + 33], ['Mirror Lake', 60, 36], ['The Lone Needle', 100, -66], ['Windrest Heights', -30, -92], ['Lighthouse Meadow', 6, 112]]; // names on the map
 const built = (x, z, d = 0) => Math.hypot(x - TOWN.x, z - TOWN.z) < TOWN.r + 2 + d || Math.hypot(x - MILL.x, z - MILL.z) < 7 + d || pathDistance(x, z, LANES) < 2.4 + d; // where nothing grows wild
 
 export class World {
-  constructor() {
-    const h = this.h = new Float32Array(N * N);
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) h[j * N + i] = shape(i - HALF, j - HALF);
-    this.updrafts = UPDRAFTS; this.solids = []; this.cells = new Map();
+  // ready: { h, ground } worked out before, in a worker
+  constructor(ready = {}) {
+    this.setting();
+    const h = this.h = ready.h || new Float32Array(N * N);
+    if (!ready.h) for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) h[j * N + i] = this.shape(i - HALF, j - HALF);
+    this.solids = []; this.cells = new Map();
     this.place();
     this.lights = this.findLights();
-    this.paint();
+    if (ready.ground) this.ground = ready.ground; else this.paint();
   }
+
+  // What differs from land to land; the mainland has its own (mainland.js)
+  shape(x, z) { return shape(x, z); }
+  setting() { Object.assign(this, { id: 'isle', name: 'Aurel Isle', shoreName: 'Amber Shore', start: START, updrafts: UPDRAFTS, regions: REGIONS, areas: AREAS, square: [TOWN.x, TOWN.z], white: 0 }); }
+  climate() { return { snow: 0, storm: 0 }; }
 
   // Same triangles as the drawn mesh
   height(x, z) {
@@ -120,7 +129,7 @@ export class World {
   }
   inside(x, y, z, pad) { return this.near(x, z).some(s => y < s.top + (s.rise || 0) + pad && y > s.base && this.over(s, x, z, pad) && y < this.crest(s, x, z) + pad); }
   draft(x, y, z) { return this.updrafts.find(u => Math.hypot(x - u.x, z - u.z) < u.r && y < this.height(u.x, u.z) + u.top); }
-  region(x, z) { return REGIONS.find(r => Math.hypot(x - r.x, z - r.z) < r.r)?.name || (this.height(x, z) < 1.2 ? 'Amber Shore' : 'Aurel Isle'); }
+  region(x, z) { return this.regions.find(r => Math.hypot(x - r.x, z - r.z) < r.r)?.name || (this.height(x, z) < 1.2 ? this.shoreName : this.name); }
 
   place() {
     const R = rng(20261226), trees = this.trees = [], rocks = this.rocks = [], flowers = this.flowers = [], blocks = this.blocks = [];
@@ -184,8 +193,14 @@ export class World {
     for (const c of CLUTTER) if (c.kind === 'cart' || c.kind === 'planter') box(c.x, c.z, c.kind === 'cart' ? 1.1 : 0.75, c.kind === 'cart' ? 0.62 : 0.26, c.turn, c.kind === 'cart' ? 0.95 : 0.5); else post(c.x, c.z, c.kind === 'sacks' ? 0.5 : 0.42, c.kind === 'sacks' ? 0.6 : 0.85);
     for (const f of FENCES) for (let i = 1; i < f.length; i++) { const [a, b] = [f[i - 1], f[i]]; box((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.hypot(b[0] - a[0], b[1] - a[1]) / 2, 0.08, Math.atan2(a[1] - b[1], b[0] - a[0]), 1); }
     for (const s of SEALS) post(s.x, s.z, 0.5, 1.7); for (const s of STONES) post(s.x, s.z, 0.5, 1.7);
+    this.pier(JETTY.isle);
     this.chests = CHESTS.map(c => ({ ...c, y: y(c.x, c.z), turn: c.id * 1.7 }));
     this.seals = SEALS.map(s => ({ ...s, y: y(s.x, s.z), r: 0.5, tall: 1.9 }));
+  }
+  // A landing stage and the boat beside it
+  pier({ x, z0, z1, side }) {
+    this.addSolid({ x, z: (z0 + z1) / 2, hx: 1.25, hz: (z1 - z0) / 2, turn: 0, rise: 0, r: Math.hypot(1.25, (z1 - z0) / 2), base: -12, top: 0.95 });
+    this.addSolid({ x: x + side * 2.7, z: z1 - 4, hx: 1, hz: 2.9, turn: 0, rise: 0, r: 3.1, base: -2, top: 0.62 });
   }
   // Plants and ore worth picking: each kind where it would grow
   sow() {

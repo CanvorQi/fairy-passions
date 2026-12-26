@@ -21,6 +21,14 @@ export const MOVES = {
     ],
     heavy: { act: 'thrust', dur: 0.62, open: 0.42, hits: [[0.16, 2.3]], reach: 4.6, arc: 0.8, push: 22, blow: 8, cost: 22, heavy: true, stab: 4.4 },
   },
+  Greatsword: {
+    combo: [
+      { act: 'broadLeft', dur: 0.82, open: 0.56, hits: [[0.36, 1.5]], reach: 3.3, arc: 2.7, push: 6, blow: 5, slash: [0.12, 1, 2.3] },
+      { act: 'broadRight', dur: 0.82, open: 0.56, hits: [[0.36, 1.6]], reach: 3.3, arc: 2.7, push: 6, blow: 5, slash: [-0.3, -1, 2.3] },
+      { act: 'heave', dur: 1.05, open: 0.8, hits: [[0.45, 2.5]], reach: 3.5, arc: 1.8, push: 8, blow: 8, heavy: true, slash: [-1.4, 1, 2.5] },
+    ],
+    heavy: { act: 'whirl', dur: 1.15, open: 0.9, hits: [[0.3, 1.4], [0.6, 1.8]], reach: 3.7, arc: 6.3, push: 8, blow: 8, cost: 28, heavy: true, slash: [0.05, 1, 2.8, true] },
+  },
   Book: {
     combo: [
       { act: 'castRight', dur: 0.5, open: 0.32, shots: [[0.18, 0.75]], blow: 1.5 },
@@ -39,9 +47,11 @@ export const MOVES = {
 };
 export const SKILLS = {
   liora: { act: 'whirl', dur: 0.8, open: 0.6, at: 0.28 }, seraphine: { act: 'twirl', dur: 0.75, open: 0.55, at: 0.4 }, maren: { act: 'castBoth', dur: 0.75, open: 0.5, at: 0.35 }, fenna: { act: 'toss', dur: 0.6, open: 0.4, at: 0.25 },
+  yselle: { act: 'twirl', dur: 0.75, open: 0.55, at: 0.4 }, raika: { act: 'raise', dur: 0.75, open: 0.55, at: 0.45 }, odile: { act: 'castLeft', dur: 0.62, open: 0.42, at: 0.27 }, brisa: { act: 'crash', dur: 1.1, open: 0.92, at: 0.76 }, nerys: { act: 'shoot', dur: 0.62, open: 0.42, at: 0.27 }, isolde: { act: 'broadLeft', dur: 0.85, open: 0.6, at: 0.4 },
 };
 export const BURSTS = {
   liora: { act: 'raise', dur: 1.5, open: 1.35, at: 1.0 }, seraphine: { act: 'crash', dur: 1.7, open: 1.5, at: 1.15 }, maren: { act: 'raise', dur: 1.6, open: 1.4, at: 1.05 }, fenna: { act: 'skyshot', dur: 1.5, open: 1.35, at: 1.0 },
+  yselle: { act: 'raise', dur: 1.5, open: 1.35, at: 1.0 }, raika: { act: 'drawcut', dur: 1.6, open: 1.4, at: 1.1 }, odile: { act: 'raise', dur: 1.5, open: 1.35, at: 1.0 }, brisa: { act: 'crash', dur: 1.6, open: 1.4, at: 1.1 }, nerys: { act: 'skyshot', dur: 1.5, open: 1.35, at: 1.0 }, isolde: { act: 'raise', dur: 1.5, open: 1.35, at: 1.0 },
 };
 
 // ---------- Key poses: [time 0..1, pose]. See actor.js for the letters ----------
@@ -62,6 +72,10 @@ export const ACTS = {
   whirl: [[0, { ...stance, ...other, cw: -0.6, fR: 1.1, oR: 1.3, eR: 0.6, gR: 0.8, ry: 0 }], [0.18, { ...stance, hy: -0.12, cw: -0.6, fL: 0.8, oL: 0.9, eL: 0.4, fR: 1.2, oR: 1.4, eR: 0.3, gR: 1.2, ry: -0.35 }], [0.72, { ...stance, hy: -0.1, cw: 0.2, fL: 0.5, oL: 1.35, eL: 0.2, fR: 1.3, oR: 0.9, eR: 0.1, gR: 1.3, ry: 6.1 }], [1, { ...stance, ...other, cw: 0.3, fR: 1.1, oR: 0.2, eR: 0.4, gR: 1.1, ry: 6.283 }]],
   thrust: [[0, { ...stance, cw: -0.8, sw: -0.3, nw: 1.0, fR: -0.5, oR: 0.45, eR: 1.9, gR: 1.5, tw: 1 }], [0.24, { ...stance, hz: -0.05, cw: -0.9, sw: -0.35, nw: 1.1, fR: -0.65, oR: 0.4, eR: 2.05, gR: 1.5, tw: 1 }], [0.38, { ...lunge, hz: 0.1, cw: 0.35, sw: 0.2, nw: -0.4, cp: 0.12, fR: 1.25, oR: 0.0, eR: 0.22, gR: 1.55, tw: 0, fL: -0.5, oL: 0.5, eL: 0.4 }], [1, { ...stance, cw: -0.2, nw: 0.2, fR: 0.5, oR: 0.25, eR: 1.0, gR: 1.5, tw: 0.6, fL: 0.3, oL: 0.4, eL: 0.8 }]],
   sweep: [[0, { ...stance, ...other, cw: -0.75, sw: -0.4, fR: 0.8, oR: 1.35, eR: 0.7, gR: 1.0, nw: 0.8 }], [0.28, { ...stance, ...other, cw: -0.85, sw: -0.45, fR: 0.9, oR: 1.45, eR: 0.6, gR: 1.1, nw: 0.9 }], [0.48, { ...lunge, ...other, fL: -0.5, cw: 0.7, sw: 0.4, fR: 1.35, oR: -0.25, eR: 0.15, gR: 1.4, nw: -0.8 }], [1, { ...stance, ...other, cw: 0.6, sw: 0.35, fR: 1.1, oR: -0.45, eR: 0.5, gR: 1.3, nw: -0.7 }]],
+  broadLeft: [[0, { ...stance, hw: -0.15, cw: -0.6, sw: -0.3, fR: 0.7, oR: 0.8, eR: 1.2, gR: 0.4, nw: 0.8, tw: 1 }], [0.36, { ...stance, hz: -0.04, hw: -0.25, cw: -0.8, sw: -0.4, fR: 0.75, oR: 0.95, eR: 1.15, gR: 0.5, nw: 1.0, tw: 1 }], [0.5, { ...lunge, hw: 0.15, cw: 0.6, sw: 0.35, cp: 0.12, fR: 1.3, oR: -0.15, eR: 0.3, gR: 1.3, nw: -0.7, tw: 1 }], [1, { ...stance, cw: 0.55, sw: 0.3, fR: 0.95, oR: -0.35, eR: 0.8, gR: 1.1, nw: -0.6, tw: 1 }]],
+  broadRight: [[0, { ...stance, cw: 0.55, sw: 0.3, fR: 0.95, oR: -0.35, eR: 0.9, gR: 1.0, nw: -0.6, tw: 1 }], [0.36, { ...stance, hz: -0.04, hw: 0.15, cw: 0.7, sw: 0.4, fR: 0.9, oR: -0.45, eR: 1.2, gR: 0.7, nw: -0.8, tw: 1 }], [0.5, { ...lunge, hw: -0.15, cw: -0.4, sw: -0.25, fR: 1.55, oR: 0.6, eR: 0.3, gR: 1.25, nw: 0.5, tw: 0.8 }], [1, { ...stance, cw: -0.45, sw: -0.25, fR: 1.2, oR: 0.75, eR: 0.8, gR: 0.8, nw: 0.5, tw: 0.9 }]],
+  heave: [[0, { ...stance, cp: -0.05, cw: -0.3, fR: 1.6, oR: 0.2, eR: 1.4, gR: 0.2, tw: 1 }], [0.34, { ...stance, hy: 0.02, sp: -0.12, cp: -0.25, cw: -0.15, fR: 2.7, oR: 0.05, eR: 1.2, gR: 0.1, np: 0.2, tw: 1 }], [0.46, { ...lunge, hy: -0.2, hp: 0.2, sp: 0.18, cp: 0.28, fR: 0.85, oR: -0.1, eR: 0.2, gR: 1.15, np: -0.4, tw: 1 }], [1, { ...lunge, hp: 0.14, sp: 0.1, cp: 0.18, fR: 0.75, oR: -0.05, eR: 0.5, gR: 1.0, np: -0.25, tw: 1 }]],
+  drawcut: [[0, { ...stance, ...other, cw: 0.4, fR: 0.8, oR: -0.4, eR: 1.2, gR: 0.7 }], [0.6, { ...stance, ...other, hy: -0.2, hp: 0.12, hw: 0.2, cw: 0.75, sw: 0.4, cp: 0.15, fR: 0.75, oR: -0.6, eR: 1.45, gR: 0.6, nw: -0.9 }], [0.7, { ...lunge, ...other, fL: -0.5, hw: -0.2, cw: -0.6, sw: -0.35, fR: 1.6, oR: 1.1, eR: 0.08, gR: 1.35, nw: 0.7 }], [1, { ...lunge, ...other, cw: -0.5, sw: -0.3, fR: 1.4, oR: 1.2, eR: 0.3, gR: 1.1, nw: 0.6 }]],
   castRight: [[0, { ...stance, cw: -0.35, fR: 0.5, oR: 0.6, eR: 1.9, fL: 0.9, oL: 0.35, eL: 1.0 }], [0.3, { ...stance, cw: -0.45, fR: 0.4, oR: 0.75, eR: 2.0, fL: 0.9, oL: 0.35, eL: 1.0, nw: 0.4 }], [0.42, { ...stance, cw: 0.35, sw: 0.15, fR: 1.55, oR: 0.12, eR: 0.12, wR: -0.7, fL: 0.7, oL: 0.45, eL: 1.2, nw: -0.4 }], [1, { ...stance, cw: 0.15, fR: 1.1, oR: 0.3, eR: 0.7, wR: -0.4, fL: 0.8, oL: 0.4, eL: 1.1 }]],
   castLeft: [[0, { ...stance, cw: 0.3, fL: 0.5, oL: 0.6, eL: 1.9, fR: 0.9, oR: 0.3, eR: 1.2 }], [0.3, { ...stance, cw: 0.45, fL: 0.6, oL: -0.3, eL: 2.0, fR: 0.8, oR: 0.4, eR: 1.2, nw: -0.4 }], [0.44, { ...stance, cw: -0.35, sw: -0.15, fL: 1.5, oL: 0.6, eL: 0.12, wL: -0.6, fR: 0.4, oR: 0.6, eR: 1.0, nw: 0.4 }], [1, { ...stance, cw: -0.1, fL: 1.1, oL: 0.5, eL: 0.6, fR: 0.5, oR: 0.5, eR: 1.0 }]],
   castBoth: [[0, { ...stance, cp: 0.1, fL: 0.7, oL: 0.2, eL: 1.8, fR: 0.7, oR: 0.2, eR: 1.8 }], [0.32, { ...stance, hy: 0, sp: -0.1, cp: -0.18, np: -0.1, fL: 1.7, oL: 1.1, eL: 0.6, fR: 1.7, oR: 1.1, eR: 0.6 }], [0.48, { ...stance, cp: 0.18, sp: 0.08, fL: 1.5, oL: 0.25, eL: 0.1, wL: -0.7, fR: 1.5, oR: 0.25, eR: 0.1, wR: -0.7, np: -0.2 }], [1, { ...stance, cp: 0.05, fL: 1.0, oL: 0.35, eL: 0.7, fR: 1.0, oR: 0.35, eR: 0.7 }]],

@@ -1,6 +1,7 @@
 // Enemy models and how they move. Each is a small tree of rigid joints, posed by a few angles.
 import { add, clamp, ease, lerp, norm, qeuler, qmul, qrot, rng, scale, smooth, sub } from './math.js';
 import { MAT, Sculpt, cone, ellipsoid, hex, smax, smin } from './sculpt.js';
+import { MORE_BUILD, MORE_JOINTS, MORE_POSE } from './beasts.js';
 
 const { sin, cos, PI } = Math;
 // name, parent, joint position in the rest pose (facing +z, +x is its left)
@@ -9,6 +10,7 @@ const SKELETON = {
   guard: [['hips', null, [0, 1.02, 0]], ['chest', 'hips', [0, 1.2, 0]], ['head', 'chest', [0, 1.7, 0]], ['armL', 'chest', [0.31, 1.56, 0]], ['foreL', 'armL', [0.4, 1.24, 0]], ['armR', 'chest', [-0.31, 1.56, 0]], ['foreR', 'armR', [-0.4, 1.24, 0]], ['legL', 'hips', [0.13, 0.98, 0]], ['shinL', 'legL', [0.15, 0.53, 0.02]], ['legR', 'hips', [-0.13, 0.98, 0]], ['shinR', 'legR', [-0.15, 0.53, 0.02]], ['cloth', 'hips', [0, 1.0, 0.13]], ['cape', 'chest', [0, 1.6, -0.2]], ['shield', 'foreL', [0.43, 0.93, 0.06]]],
   moth: [['body', null, [0, 0.45, 0]], ['head', 'body', [0, 0.55, 0.16]], ['tail', 'body', [0, 0.42, -0.12]], ['wingL', 'body', [0.08, 0.56, 0.02]], ['wingR', 'body', [-0.08, 0.56, 0.02]], ['hindL', 'body', [0.07, 0.48, -0.08]], ['hindR', 'body', [-0.07, 0.48, -0.08]]],
   cairn: [['hips', null, [0, 1.1, 0]], ['chest', 'hips', [0, 1.35, 0]], ['head', 'chest', [0, 2.25, 0.25]], ['armL', 'chest', [0.85, 2.05, 0]], ['foreL', 'armL', [1.05, 1.35, 0.05]], ['armR', 'chest', [-0.85, 2.05, 0]], ['foreR', 'armR', [-1.05, 1.35, 0.05]], ['legL', 'hips', [0.38, 0.95, 0]], ['shinL', 'legL', [0.42, 0.45, 0.02]], ['legR', 'hips', [-0.38, 0.95, 0]], ['shinR', 'legR', [-0.42, 0.45, 0.02]]],
+  ...MORE_JOINTS,
 };
 const mix = (a, b, t) => a.map((v, i) => lerp(v, b[i], clamp(t)));
 
@@ -119,6 +121,7 @@ const BUILD = {
     leaf('chest', [[0.5, 2.4, -0.2], [0.54, 2.7, -0.24], [0.5, 2.98, -0.22]], 0.035, hex('#6b4a33'), hex('#8a6a44'), { thick: 1 });
     for (let k = 0; k < 14; k++) { const a = k * 2.4, y = 2.72 + k * 0.02; leaf('chest', [[0.52, y, -0.22], [0.52 + sin(a) * 0.13, y + 0.08, -0.22 + cos(a) * 0.13], [0.52 + sin(a) * 0.24, y + 0.03, -0.22 + cos(a) * 0.24]], 0.05, hex('#4f8a3a'), hex('#c6e06a')); }
   },
+  ...MORE_BUILD,
 };
 export function buildCreature(kind) { const t = toolbox(kind); BUILD[kind](t); return t.m.finish(); }
 
@@ -160,6 +163,7 @@ const POSE = {
     if (e.state === 'stagger') return { ...p, y: -0.5, chest: [0.6, 0, 0.08], head: [0.5, 0, 0.1], armL: [-0.6, 0, 0.25], armR: [-0.6, 0, -0.25], legL: [-1.25, 0, 0], shinL: [1.3, 0, 0], legR: [-1.25, 0, 0], shinR: [1.3, 0, 0] };
     return p;
   },
+  ...MORE_POSE,
 };
 
 export class Beast {
@@ -171,11 +175,11 @@ export class Beast {
     this.t += dt;
     const pace = dt ? (e.stride - this.stride) / dt : 0; this.stride = e.stride;
     this.run = lerp(this.run, smooth(0.1, 1.6, pace), ease(9, dt));
-    const p = POSE[this.kind](e, this.t, this.run), k = ease(e.state === 'strike' ? 32 : e.state === 'wind' ? 9 : e.state === 'stagger' ? 16 : 11, dt), wing = this.kind === 'moth' && e.state !== 'stagger';
+    const p = POSE[this.kind](e, this.t, this.run), k = ease(e.state === 'strike' ? 32 : e.state === 'wind' ? 9 : e.state === 'stagger' ? 16 : 11, dt), wing = (this.kind === 'moth' || this.kind === 'kite') && e.state !== 'stagger';
     this.y = lerp(this.y, p.y || 0, k);
     const pos = [], rot = [], root = qeuler(0, e.yaw, 0), out = this.palette, back = e.hurt > 0 ? e.hurt * 1.2 : 0;
     this.bones.forEach(([n, parent, j], i) => {
-      const want = p[n] || [0, 0, 0], a = this.now[n] ||= [...want], q = wing && /wing|hind/.test(n) ? 1 : k;
+      const want = p[n] || [0, 0, 0], a = this.now[n] ||= [...want], q = wing && /wing|hind|out/.test(n) ? 1 : k;
       for (let c = 0; c < 3; c++) a[c] = lerp(a[c], want[c], q);
       const local = qeuler(...a);
       if (parent) { const o = this.at[parent]; pos[i] = add(pos[o], qrot(rot[o], sub(j, this.bones[o][2]))); rot[i] = n === 'shield' ? qmul(root, qeuler(0, -0.2, 0)) : qmul(rot[o], local); } // a shield stays upright however the arm is bent

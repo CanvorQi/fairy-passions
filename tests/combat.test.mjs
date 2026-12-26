@@ -7,7 +7,7 @@ import { CAST, IDS } from '../js/cast.js';
 
 const world = new World(), DT = 1 / 60;
 // A fight on the meadow with one enemy `gap` metres in front of the player
-function arena(kind, gap = 1.6, who = 'liora', party = IDS) {
+function arena(kind, gap = 1.6, who = 'liora', party = [who, ...IDS.filter(i => i !== who)].slice(0, 4)) {
   const c = new Combat(world, 5), p = new Player({ x: START.x, z: START.z, yaw: Math.PI }); p.y = world.height(p.x, p.z);
   c.restart({ party, active: who });
   const e = c.enemies.find(q => q.kind === kind);
@@ -32,7 +32,7 @@ test('camps stand on dry, walkable ground', () => {
 });
 
 for (const id of IDS) test(`${id} can defeat a bramblekin with plain attacks`, () => {
-  const a = arena('bramble', id === 'liora' || id === 'seraphine' ? 1.6 : 6, id), log = run(a, 14, t => { if (Math.round(t * 60) % 22 === 0) tap(a); });
+  const a = arena('bramble', ['Book', 'Bow'].includes(CAST[id].weapon) ? 6 : 1.6, id), log = run(a, 14, t => { if (Math.round(t * 60) % 22 === 0) tap(a); });
   assert.equal(a.e.state, 'dead'); assert.ok(log.some(e => e.type === 'die')); assert.ok(a.c.xp > 0);
 });
 
@@ -49,6 +49,23 @@ test('two elements react', () => {
   assert.equal(hit('Tide'), null); assert.equal(hit('Bloom'), 'Overgrowth'); assert.equal(hit('Tide'), null); assert.equal(hit('Gale'), 'Scatter');
 });
 
+test('Frost and Storm react with everything', () => {
+  const fresh = () => { const a = arena('guard', 2); a.e.shield = 0; a.e.mend = 99; a.hit = (el, o) => { a.c.events.length = 0; a.c.strike(a.e, { mult: 0.1, el, by: 'liora', ...o }); return a.c.events.find(v => v.type === 'hit').name; }; return a; };
+  for (const [x, y, name] of [['Tide', 'Frost', 'Freeze'], ['Frost', 'Ember', 'Melt'], ['Frost', 'Storm', 'Rimecrack'], ['Ember', 'Storm', 'Thunderburst'], ['Tide', 'Storm', 'Livewire'], ['Bloom', 'Storm', 'Stormbloom'], ['Bloom', 'Frost', 'Winterthorn']]) for (const [p, q] of [[x, y], [y, x]]) { const a = fresh(); assert.equal(a.hit(p), null); assert.equal(a.hit(q), name); }
+  const a = fresh(); a.hit('Tide'); a.hit('Frost'); a.e.wait = 0; assert.ok(a.e.frozen > 2); run(a, 1.5); assert.equal(a.e.state, 'stagger'); assert.equal(a.hit('Physical', { heavy: true }), 'Shatter'); assert.ok(a.e.frozen <= 0);
+  const b = fresh(); b.hit('Tide'); b.hit('Storm'); const hp = b.e.hp; run(b, 3); assert.ok(b.e.hp < hp);
+});
+
+test('everyone who joined is kept, four travel', () => {
+  const c = new Combat(world); for (const id of IDS) c.join(id); assert.equal(c.roster.length, IDS.length); assert.deepEqual(c.party.map(m => m.id), IDS.slice(0, 4));
+  assert.ok(c.setParty(['odile', 'brisa'])); assert.equal(c.me.id, 'odile'); c.member('odile').hp = 0; assert.equal(c.setParty(['odile']), false); c.member('maren').hp = 10;
+  const d = new Combat(world); d.restart(JSON.parse(JSON.stringify(c.saved()))); assert.deepEqual(d.party.map(m => m.id), ['odile', 'brisa']); assert.equal(d.roster.length, IDS.length); assert.ok(d.member('maren').hp < 20); assert.equal(d.me.id, 'brisa');
+  d.restart({ level: 3, party: ['liora', 'maren'], active: 'maren' }); assert.deepEqual(d.roster.map(m => m.id), ['liora', 'maren']); // saves from before version 0.4
+  for (const bad of [{ party: [] }, { roster: ['nobody'], party: ['nobody'] }, { roster: ['maren'], party: ['liora'] }]) { d.restart(bad); assert.ok(d.me.hp > 0); }
+});
+
+test('the shield of Kettle Drum takes the blow', () => { const a = arena('bramble', 9, 'brisa'); a.c.skill(a.p); run(a, 1.2); assert.ok(a.c.ward.hp > 200); a.c.safe = 0; a.c.hurt(a.p, 50, a.e); assert.equal(a.c.me.hp, a.c.me.max); });
+
 test("a guard's shield stops blows from the front until it breaks", () => {
   const { c, e } = arena('guard', 2), hp = e.hp, front = [e.x, e.z + 2], back = [e.x, e.z - 2];
   c.strike(e, { mult: 1, from: front }); assert.equal(e.hp, hp);
@@ -64,7 +81,7 @@ test('enemies hurt, a well-timed dodge does not', () => {
 
 test('when one falls the next steps in, and the last one ends the fight', () => {
   const { c, p, e } = arena('bramble');
-  for (let k = 0; k < IDS.length; k++) { c.safe = 0; assert.ok(c.hurt(p, 1e6, e)); }
+  for (let k = 0; k < 4; k++) { c.safe = 0; assert.ok(c.hurt(p, 1e6, e)); }
   assert.deepEqual(c.events.filter(v => v.type === 'fall').length, 4); assert.ok(c.events.some(v => v.type === 'wiped'));
   c.heal(); assert.ok(c.party.every(m => m.hp === m.max));
 });
@@ -84,7 +101,7 @@ test('experience raises the level and survives saving', () => {
 test('a long random fight stays sound', () => {
   let seed = 3; const r = () => (seed = seed * 16807 % 2147483647) / 2147483647;
   for (const [x, z] of CAMPS) {
-    const c = new Combat(world, 9), p = new Player({ x: x + 6, z, yaw: 0 }); p.y = world.floor(p.x, p.z, 999); c.restart({ party: IDS }); let ang = 0;
+    const c = new Combat(world, 9), p = new Player({ x: x + 6, z, yaw: 0 }); p.y = world.floor(p.x, p.z, 999); c.restart({ roster: IDS, party: [0, 1, 2, 3].map(k => IDS[(k + CAMPS.findIndex(q => q[0] === x && q[1] === z) * 3) % IDS.length]) }); let ang = 0;
     for (let k = 0; k < 60 * 25; k++) {
       if (r() < 0.03) ang = Math.atan2(x - p.x, z - p.z) + (r() - 0.5) * 2;
       if (r() < 0.08) c.press(); if (r() < 0.06) c.release(); if (r() < 0.01) c.skill(p); if (r() < 0.01) { c.me.energy = 99; c.burst(p); } if (r() < 0.01) c.swap(Math.floor(r() * 4), p); if (r() < 0.02) c.dodge(p, r() - 0.5, r() - 0.5);

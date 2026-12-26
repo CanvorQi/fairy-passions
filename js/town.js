@@ -3,14 +3,15 @@
 import { add, cross, lerp, norm, rng, scale, sub } from './math.js';
 import { Shape } from './scenery.js';
 import { BENCHES, BOARD, CLUTTER, COOP, FENCES, FORGE, FOUNTAIN, HOUSES, LAMPS, MILL, POT, SEALS, STONES, TOWN, TOWN_LAMPS } from './places.js';
+import { JETTY } from './coast.js';
 
 const { sin, cos, PI } = Math, UP = [0, 1, 0];
-const PLASTER = [0.8, 0.735, 0.62], TIMBER = [0.4, 0.28, 0.2], DARK = [0.27, 0.19, 0.15], STONE = [0.72, 0.69, 0.63], PALE = [0.85, 0.81, 0.73], WOOD = [0.58, 0.42, 0.28], IRON = [0.24, 0.25, 0.28], BRASS = [0.86, 0.66, 0.3], GLASS = [1, 0.78, 0.42], GREEN = [0.36, 0.56, 0.28], CREAM = [0.95, 0.9, 0.78];
-const ROOFS = { teal: [0.25, 0.5, 0.5], red: [0.76, 0.38, 0.27], slate: [0.4, 0.43, 0.54] };
+export const PLASTER = [0.8, 0.735, 0.62], TIMBER = [0.4, 0.28, 0.2], DARK = [0.27, 0.19, 0.15], STONE = [0.72, 0.69, 0.63], PALE = [0.85, 0.81, 0.73], WOOD = [0.58, 0.42, 0.28], IRON = [0.24, 0.25, 0.28], BRASS = [0.86, 0.66, 0.3], GLASS = [1, 0.78, 0.42], GREEN = [0.36, 0.56, 0.28], CREAM = [0.95, 0.9, 0.78];
+const ROOFS = { teal: [0.25, 0.5, 0.5], red: [0.76, 0.38, 0.27], slate: [0.4, 0.43, 0.54], plum: [0.5, 0.3, 0.4], ochre: [0.76, 0.55, 0.27] };
 const COLORS = [[0.85, 0.36, 0.3], [0.95, 0.75, 0.32], [0.3, 0.62, 0.6], [0.94, 0.9, 0.8], [0.52, 0.45, 0.7]];
 
 // Everything below is built in the frame of one object: x along its front, y up, z out of its front
-class Site {
+export class Site {
   constructor(s, x, y, z, turn, seed = 1) { Object.assign(this, { s, o: [x, y, z], ax: [cos(turn), 0, -sin(turn)], az: [sin(turn), 0, cos(turn)], turn, R: rng(seed) }); }
   p(x, y, z) { return add(add(add(this.o, this.ax, x), UP, y), this.az, z); }
   quad(a, b, c, d, col, kind = 5) { this.s.quad(this.p(...a), this.p(...b), this.p(...c), this.p(...d), col, kind); }
@@ -67,9 +68,9 @@ class Site {
   }
 }
 
-function house(s, h, y) {
+export function house(s, h, y) {
   const q = new Site(s, h.x, y, h.z, h.turn, Math.round(h.x * 7 + h.z * 3) + 900), { hx, hz, h: H, rise } = h, col = ROOFS[h.roof], two = H > 4;
-  q.trim = { teal: [0.72, 0.4, 0.3], red: [0.32, 0.5, 0.5], slate: [0.36, 0.5, 0.38] }[h.roof];
+  q.trim = { teal: [0.72, 0.4, 0.3], red: [0.32, 0.5, 0.5], slate: [0.36, 0.5, 0.38], plum: [0.3, 0.44, 0.5], ochre: [0.3, 0.36, 0.52] }[h.roof];
   q.box(0, 0.1, 0, hx + 0.09, 0.5, hz + 0.09, STONE, 0, 0); // foundation
   q.box(0, H / 2 + 0.25, 0, hx, H / 2 - 0.25, hz, PLASTER);
   for (const e of [1, -1]) q.tri([e * hx, H, -hz * e], [e * hx, H + rise, 0], [e * hx, H, hz * e], PLASTER);
@@ -137,8 +138,58 @@ function lamp(s, l, y, turn, road) {
   const q = new Site(s, l.x, y, l.z, turn); q.tube([[0, -0.2, 0, 0.2], [0, 0.18, 0, 0.17], [0, 0.26, 0, 0.09]], 8, STONE, { kind: 0 }); q.tube([[0, 0.2, 0, 0.065], [0, 2.62, 0, 0.05]], 8, IRON); q.tube([[0, 1.1, 0, 0.075], [0, 1.16, 0, 0.075]], 8, BRASS); q.lantern(0, 2.85, 0, 1.25, road ? [0.5, 0.52, 0.5] : GLASS, road ? 5 : 4);
 }
 
+// What stands in the streets of any town
+export function furnish(s, Y, { board, benches, pot, lamps, clutter, stones }) {
+  { // Notice board
+    const q = new Site(s, board.x, Y(board.x, board.z), board.z, board.turn, 12); for (const e of [-1, 1]) q.box(e * 0.95, 1.05, 0, 0.07, 1.15, 0.07, TIMBER);
+    q.box(0, 1.3, 0, 0.9, 0.6, 0.04, WOOD); q.roof(1.05, 0.28, 2.02, 0.26, ROOFS.red, { over: 0.1, end: 0.08 });
+    for (const [x, y, w, h, t, c] of [[-0.55, 1.45, 0.2, 0.26, 0.04, CREAM], [-0.08, 1.5, 0.18, 0.22, -0.05, [0.95, 0.85, 0.6]], [0.46, 1.38, 0.26, 0.32, 0.03, CREAM], [-0.3, 0.98, 0.17, 0.17, 0.06, [0.88, 0.9, 0.84]]]) { const u = (a, b) => [x + a * w * cos(t) - b * h * sin(t), y + a * w * sin(t) + b * h * cos(t), 0.055]; q.quad(u(-1, -1), u(1, -1), u(1, 1), u(-1, 1), c); for (let k = 0; k < 4; k++) { const a = u(-0.7, 0.55 - k * 0.32), b = u(k === 3 ? 0.1 : 0.7, 0.55 - k * 0.32); q.beam([a[0], a[1], 0.057], [b[0], b[1], 0.057], 0.007, DARK); } q.box(...u(0, 0.85), 0.018, 0.018, 0.012, [0.8, 0.3, 0.25]); }
+  }
+  for (const b of benches) { const q = new Site(s, b.x, Y(b.x, b.z), b.z, b.turn); for (const z of [-0.13, 0, 0.13]) q.box(0, 0.45, z, 0.85, 0.03, 0.055, WOOD); for (const x of [-0.62, 0.62]) { q.box(x, 0.2, 0, 0.05, 0.24, 0.2, IRON); q.box(x, 0.72, -0.21, 0.035, 0.28, 0.03, IRON); } for (const y of [0.72, 0.9]) q.box(0, y, -0.2, 0.85, 0.065, 0.025, WOOD); }
+  { // Cooking pot over a ring of stones
+    const q = new Site(s, pot.x, Y(pot.x, pot.z), pot.z, 0.7, 4); for (let k = 0; k < 9; k++) { const a = k / 9 * 2 * PI; q.box(sin(a) * 0.58, 0.06, cos(a) * 0.58, 0.14, 0.12, 0.1, STONE.map(v => v * (0.85 + q.R() * 0.2)), a, 0); }
+    for (let k = 0; k < 4; k++) q.beam([sin(k * 1.6) * 0.4, 0.08, cos(k * 1.6) * 0.4], [-sin(k * 1.6) * 0.1, 0.2, -cos(k * 1.6) * 0.1], 0.05, DARK);
+    for (let k = 0; k < 3; k++) q.beam([sin(k * 2.09) * 0.85, 0, cos(k * 2.09) * 0.85], [0, 1.75, 0], 0.03, IRON); q.beam([0, 1.7, 0], [0, 1.0, 0], 0.012, IRON);
+    q.tube([[0, 0.42, 0, 0.2], [0, 0.5, 0, 0.36], [0, 0.72, 0, 0.42], [0, 0.88, 0, 0.36], [0, 0.93, 0, 0.4]], 16, IRON, { cap: false }); q.tube([[0, 0.8, 0, 0.36], [0, 0.85, 0, 0.36]], 16, [0.78, 0.5, 0.25]);
+  }
+  for (const l of lamps) lamp(s, l, Y(l.x, l.z), l.id * 0.7);
+  // Bunting from lamp to lamp across the square
+  lamps.forEach((l, i) => {
+    const n = lamps[(i + 1) % lamps.length], q = new Site(s, 0, 0, 0, 0), A = [l.x, Y(l.x, l.z) + 2.55, l.z], D = [n.x, Y(n.x, n.z) + 2.55, n.z], N = 14, at = t => { const p = [0, 1, 2].map(k => lerp(A[k], D[k], t)); p[1] += 0.55 * (1 - 4 * t * (1 - t)) - 0.0; p[1] += 0.5 * 4 * t * (1 - t) * 0.4; return p; };
+    if (Math.hypot(D[0] - A[0], D[2] - A[2]) > 13) return;
+    for (let k = 0; k < N; k++) { const a = at(k / N), b = at((k + 1) / N); q.beam(a, b, 0.008, DARK); const c = COLORS[k % 5], u = [0, 1, 2].map(j => lerp(a[j], b[j], 0.12)), v = [0, 1, 2].map(j => lerp(a[j], b[j], 0.88)), w = [0, 1, 2].map(j => lerp(a[j], b[j], 0.5) - (j === 1 ? 0.3 : 0)); s.tri(u, w, v, c, 5); s.tri(v, w, u, c, 5); }
+  });
+  for (const c of clutter) {
+    const q = new Site(s, c.x, Y(c.x, c.z), c.z, c.turn, Math.round(c.x * 31 + c.z * 17) + 500);
+    if (c.kind === 'barrel') { q.tube([[0, -0.05, 0, 0.32], [0, 0.42, 0, 0.41], [0, 0.88, 0, 0.32]], 12, WOOD, { flat: true }); for (const [y, r] of [[0.16, 0.368], [0.7, 0.372]]) q.tube([[0, y, 0, r + 0.01], [0, y + 0.06, 0, r + 0.012]], 12, IRON, { cap: false }); }
+    if (c.kind === 'crate') { q.box(0, 0.34, 0, 0.36, 0.36, 0.36, WOOD.map(v => v * 1.15)); for (const y of [0.05, 0.64]) q.box(0, y, 0, 0.385, 0.05, 0.385, TIMBER); for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) q.box(a * 0.345, 0.34, b * 0.345, 0.045, 0.36, 0.045, TIMBER); }
+    if (c.kind === 'sacks') for (const [x, z, h, t] of [[0, 0.12, 0.55, 0], [0.32, -0.2, 0.5, 1], [-0.3, -0.18, 0.46, 2]]) q.tube([[x, -0.05, z, 0.24], [x, h * 0.4, z, 0.28], [x, h * 0.85, z, 0.17], [x + 0.02, h * 0.95, z, 0.06], [x + 0.03, h * 1.12, z + 0.02 * t, 0.12]], 9, [0.83, 0.74, 0.56].map(v => v * (0.92 + q.R() * 0.12)));
+    if (c.kind === 'planter') { q.box(0, 0.22, 0, 0.75, 0.24, 0.24, WOOD); q.box(0, 0.44, 0, 0.79, 0.03, 0.28, TIMBER); q.box(0, 0.45, 0, 0.68, 0.03, 0.18, [0.3, 0.22, 0.16]); q.bloom(-0.65, 0.65, 0.5, 0, 0.15, 22); }
+    if (c.kind === 'cart') {
+      q.box(0, 0.72, 0, 1.0, 0.04, 0.55, WOOD); for (const z of [-0.56, 0.56]) { q.box(0, 0.9, z, 1.0, 0.16, 0.03, TIMBER); const w = new Site(s, ...q.p(-0.1, 0.5, z * 1.2), c.turn); for (let k = 0; k < 14; k++) { const a = k / 14 * 2 * PI, b = (k + 1) / 14 * 2 * PI; w.beam([sin(a) * 0.47, cos(a) * 0.47, 0], [sin(b) * 0.47, cos(b) * 0.47, 0], 0.045, DARK); if (k % 2 === 0) w.beam([0, 0, 0], [sin(a) * 0.45, cos(a) * 0.45, 0], 0.025, WOOD); } w.box(0, 0, 0, 0.07, 0.07, 0.07, IRON); q.beam([0.9, 0.72, z * 0.8], [2.1, 0.42, z * 0.8], 0.035, TIMBER); }
+      for (let k = 0; k < 7; k++) q.tube([[-0.7 + (k % 4) * 0.42, 0.74, k > 3 ? 0.2 : -0.2, 0.2], [-0.7 + (k % 4) * 0.42, 1.0 + q.R() * 0.12, k > 3 ? 0.2 : -0.2, 0.16]], 8, [0.86, 0.74, 0.4]);
+    }
+  }
+  for (const o of stones) { const q = new Site(s, o.x, Y(o.x, o.z), o.z, o.id * 1.3 + 0.4); q.tube([[0, -0.4, 0, 0.62], [0, 0.12, 0, 0.56]], 7, STONE, { kind: 0, flat: true }); q.box(0, 0.85, 0, 0.42, 0.8, 0.17, STONE, 0, 0); q.box(0, 1.68, 0, 0.32, 0.1, 0.15, STONE, 0, 0); for (let k = 0; k < 6; k++) q.box((k % 2 ? 0.05 : -0.04), 1.42 - k * 0.17, 0.175, 0.26 - (k % 3) * 0.05, 0.022, 0.008, [0.35, 0.95, 0.78], 0, 2); q.box(0, 1.6, 0.16, 0.06, 0.05, 0.012, [0.35, 0.95, 0.78], PI / 4, 2); }
+}
+// A landing stage with a small sailing boat
+export function pier(s, { x, z0, z1, side }) {
+  const q = new Site(s, x, 0.95, z0, 0, 31), n = Math.round((z1 - z0) / 0.34), W = [0.55, 0.45, 0.34];
+  for (let k = 0; k < n; k++) q.box(0, -0.04, (k + 0.5) * (z1 - z0) / n, 1.25 + (q.R() - 0.5) * 0.09, 0.04, 0.15, W.map(v => v * (0.8 + q.R() * 0.35)));
+  for (const e of [-1, 1]) q.box(e * 1.05, -0.16, (z1 - z0) / 2, 0.09, 0.09, (z1 - z0) / 2, TIMBER);
+  for (let z = 1.4; z <= z1 - z0; z += 3) for (const e of [-1, 1]) { q.tube([[e * 1.2, -9, z, 0.13], [e * 1.2, 0.55, z, 0.12], [e * 1.2, 0.6, z, 0.06]], 8, TIMBER); if (z > 6) q.tube([[e * 1.2, 0.2, z, 0.15], [e * 1.2, 0.34, z, 0.15]], 8, [0.75, 0.68, 0.52], { cap: false }); }
+  q.box(-side * 1.15, 1.3, 1.5, 0.05, 1.4, 0.05, TIMBER); q.lantern(-side * 1.15, 2.9, 1.5, 1.1); q.box(-side * 1.15, 1.9, 1.5, 0.06, 0.2, 0.5, WOOD);
+  const b = new Site(s, x + side * 2.7, 0, z1 - 4, 0, 5), HULL = [0.3, 0.4, 0.42], rib = t => { const w = Math.sin(Math.min(1, t * 1.25 + 0.12) * PI * 0.5) * (t > 0.72 ? Math.sqrt(Math.max(0, 1 - ((t - 0.72) / 0.28) ** 2)) : 1), z = lerp(-2.7, 2.9, t), up = 0.62 + 0.4 * (2 * t - 1) ** 2; return [[-w, up, z], [-w * 0.82, 0.05, z], [0, -0.32 + 0.2 * t * t, z], [w * 0.82, 0.05, z], [w, up, z]]; };
+  for (let k = 0; k < 14; k++) { const A = rib(k / 14), D = rib((k + 1) / 14); for (let i = 0; i < 4; i++) { const c = i === 0 || i === 3 ? HULL : HULL.map(v => v * 0.7); b.quad(A[i], A[i + 1], D[i + 1], D[i], c); b.quad(D[i], D[i + 1], A[i + 1], A[i], WOOD); } b.quad([A[0][0] * 0.92, 0.3, A[0][2]], [D[0][0] * 0.92, 0.3, D[0][2]], [-D[0][0] * 0.92, 0.3, D[0][2]], [-A[0][0] * 0.92, 0.3, A[0][2]], WOOD.map(v => v * (0.85 + (k % 2) * 0.12))); for (const e of [0, 4]) b.beam(A[e], D[e], 0.05, TIMBER); }
+  b.quad(rib(0)[0], rib(0)[1], rib(0)[3], rib(0)[4], HULL.map(v => v * 0.85)); for (const z of [-1.7, 0.1, 1.5]) b.box(0, 0.55, z, 0.8, 0.035, 0.17, WOOD);
+  b.tube([[0, 0.2, 0.7, 0.085], [0, 5.4, 0.7, 0.05]], 8, TIMBER); b.beam([0, 1.25, 0.65], [0, 1.3, -2.5], 0.045, TIMBER);
+  for (let j = 0; j < 8; j++) for (let i = 0; i < 5; i++) { const P = (u, v) => [Math.sin(u * PI) * 0.28 * (1 - v * 0.7), lerp(1.36, 5.1, v), lerp(0.62, lerp(-2.4, 0.5, v ** 1.1), u)], a = P(i / 5, j / 8), c = P((i + 1) / 5, j / 8), d = P((i + 1) / 5, (j + 1) / 8), e = P(i / 5, (j + 1) / 8), col = j === 5 ? [0.62, 0.24, 0.2] : [0.93, 0.88, 0.76]; b.quad(a, c, d, e, col); b.quad(e, d, c, a, col.map(v => v * 0.9)); }
+}
+
 export function townMesh(world) {
   const s = new Shape(), Y = (x, z) => world.height(x, z);
+  furnish(s, Y, { board: BOARD, benches: BENCHES, pot: POT, lamps: TOWN_LAMPS, clutter: CLUTTER, stones: STONES }); pier(s, JETTY.isle);
+  for (const l of LAMPS) lamp(s, l, Y(l.x, l.z), l.id * 0.7, true); // dark until someone lights them
   for (const h of HOUSES) house(s, h, Y(h.x, h.z));
   { // Windmill
     const q = new Site(s, MILL.x, Y(MILL.x, MILL.z), MILL.z, MILL.turn, 77), H = MILL.h; q.trim = [0.72, 0.4, 0.3];
@@ -157,38 +208,8 @@ export function townMesh(world) {
     q.tube([[0, 0.62, 0, r - 0.02], [0, 0.6, 0, r - 0.3], [0, 0.3, 0, r - 0.32]], 24, PALE, { cap: false }); q.tube([[0, 0.3, 0, r - 0.3], [0, 0.46, 0, r - 0.3]], 24, [0.32, 0.66, 0.7]);
     q.tube([[0, 0.3, 0, 0.42], [0, 0.55, 0, 0.3], [0, 1.25, 0, 0.2], [0, 1.4, 0, 0.35], [0, 1.45, 0, 0.8], [0, 1.6, 0, 0.92]], 16, PALE, { kind: 0 }); q.tube([[0, 1.6, 0, 0.75], [0, 1.61, 0, 0.75]], 16, [0.32, 0.66, 0.7]); q.tube([[0, 1.5, 0, 0.14], [0, 1.95, 0, 0.1]], 12, PALE); q.vane(0, 1.9, 0, 0.62);
   }
-  { // Notice board
-    const q = new Site(s, BOARD.x, Y(BOARD.x, BOARD.z), BOARD.z, BOARD.turn, 12); for (const e of [-1, 1]) q.box(e * 0.95, 1.05, 0, 0.07, 1.15, 0.07, TIMBER);
-    q.box(0, 1.3, 0, 0.9, 0.6, 0.04, WOOD); q.roof(1.05, 0.28, 2.02, 0.26, ROOFS.red, { over: 0.1, end: 0.08 });
-    for (const [x, y, w, h, t, c] of [[-0.55, 1.45, 0.2, 0.26, 0.04, CREAM], [-0.08, 1.5, 0.18, 0.22, -0.05, [0.95, 0.85, 0.6]], [0.46, 1.38, 0.26, 0.32, 0.03, CREAM], [-0.3, 0.98, 0.17, 0.17, 0.06, [0.88, 0.9, 0.84]]]) { const u = (a, b) => [x + a * w * cos(t) - b * h * sin(t), y + a * w * sin(t) + b * h * cos(t), 0.055]; q.quad(u(-1, -1), u(1, -1), u(1, 1), u(-1, 1), c); for (let k = 0; k < 4; k++) { const a = u(-0.7, 0.55 - k * 0.32), b = u(k === 3 ? 0.1 : 0.7, 0.55 - k * 0.32); q.beam([a[0], a[1], 0.057], [b[0], b[1], 0.057], 0.007, DARK); } q.box(...u(0, 0.85), 0.018, 0.018, 0.012, [0.8, 0.3, 0.25]); }
-  }
-  for (const b of BENCHES) { const q = new Site(s, b.x, Y(b.x, b.z), b.z, b.turn); for (const z of [-0.13, 0, 0.13]) q.box(0, 0.45, z, 0.85, 0.03, 0.055, WOOD); for (const x of [-0.62, 0.62]) { q.box(x, 0.2, 0, 0.05, 0.24, 0.2, IRON); q.box(x, 0.72, -0.21, 0.035, 0.28, 0.03, IRON); } for (const y of [0.72, 0.9]) q.box(0, y, -0.2, 0.85, 0.065, 0.025, WOOD); }
-  { // Cooking pot over a ring of stones
-    const q = new Site(s, POT.x, Y(POT.x, POT.z), POT.z, 0.7, 4); for (let k = 0; k < 9; k++) { const a = k / 9 * 2 * PI; q.box(sin(a) * 0.58, 0.06, cos(a) * 0.58, 0.14, 0.12, 0.1, STONE.map(v => v * (0.85 + q.R() * 0.2)), a, 0); }
-    for (let k = 0; k < 4; k++) q.beam([sin(k * 1.6) * 0.4, 0.08, cos(k * 1.6) * 0.4], [-sin(k * 1.6) * 0.1, 0.2, -cos(k * 1.6) * 0.1], 0.05, DARK);
-    for (let k = 0; k < 3; k++) q.beam([sin(k * 2.09) * 0.85, 0, cos(k * 2.09) * 0.85], [0, 1.75, 0], 0.03, IRON); q.beam([0, 1.7, 0], [0, 1.0, 0], 0.012, IRON);
-    q.tube([[0, 0.42, 0, 0.2], [0, 0.5, 0, 0.36], [0, 0.72, 0, 0.42], [0, 0.88, 0, 0.36], [0, 0.93, 0, 0.4]], 16, IRON, { cap: false }); q.tube([[0, 0.8, 0, 0.36], [0, 0.85, 0, 0.36]], 16, [0.78, 0.5, 0.25]);
-  }
   { // Hearth of the forge
     const q = new Site(s, FORGE.x, Y(FORGE.x, FORGE.z), FORGE.z, HOUSES[2].turn, 6); q.tube([[0, -0.2, 0, 0.72], [0, 0.72, 0, 0.66], [0, 0.8, 0, 0.72]], 10, STONE, { kind: 0, flat: true }); for (let k = 0; k < 14; k++) q.box(sin(k * 2.4) * 0.12 * Math.sqrt(k), 0.84, cos(k * 2.4) * 0.12 * Math.sqrt(k), 0.09, 0.07, 0.08, [0.13, 0.12, 0.13], k);
-  }
-  for (const l of TOWN_LAMPS) lamp(s, l, Y(l.x, l.z), l.id * 0.7); for (const l of LAMPS) lamp(s, l, Y(l.x, l.z), l.id * 0.7, true); // those on the road are dark until someone lights them
-  // Bunting from lamp to lamp across the square
-  TOWN_LAMPS.forEach((l, i) => {
-    const n = TOWN_LAMPS[(i + 1) % TOWN_LAMPS.length], q = new Site(s, 0, 0, 0, 0), A = [l.x, Y(l.x, l.z) + 2.55, l.z], D = [n.x, Y(n.x, n.z) + 2.55, n.z], N = 14, at = t => { const p = [0, 1, 2].map(k => lerp(A[k], D[k], t)); p[1] += 0.55 * (1 - 4 * t * (1 - t)) - 0.0; p[1] += 0.5 * 4 * t * (1 - t) * 0.4; return p; };
-    if (Math.hypot(D[0] - A[0], D[2] - A[2]) > 13) return;
-    for (let k = 0; k < N; k++) { const a = at(k / N), b = at((k + 1) / N); q.beam(a, b, 0.008, DARK); const c = COLORS[k % 5], u = [0, 1, 2].map(j => lerp(a[j], b[j], 0.12)), v = [0, 1, 2].map(j => lerp(a[j], b[j], 0.88)), w = [0, 1, 2].map(j => lerp(a[j], b[j], 0.5) - (j === 1 ? 0.3 : 0)); s.tri(u, w, v, c, 5); s.tri(v, w, u, c, 5); }
-  });
-  for (const c of CLUTTER) {
-    const q = new Site(s, c.x, Y(c.x, c.z), c.z, c.turn, Math.round(c.x * 31 + c.z * 17) + 500);
-    if (c.kind === 'barrel') { q.tube([[0, -0.05, 0, 0.32], [0, 0.42, 0, 0.41], [0, 0.88, 0, 0.32]], 12, WOOD, { flat: true }); for (const [y, r] of [[0.16, 0.368], [0.7, 0.372]]) q.tube([[0, y, 0, r + 0.01], [0, y + 0.06, 0, r + 0.012]], 12, IRON, { cap: false }); }
-    if (c.kind === 'crate') { q.box(0, 0.34, 0, 0.36, 0.36, 0.36, WOOD.map(v => v * 1.15)); for (const y of [0.05, 0.64]) q.box(0, y, 0, 0.385, 0.05, 0.385, TIMBER); for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) q.box(a * 0.345, 0.34, b * 0.345, 0.045, 0.36, 0.045, TIMBER); }
-    if (c.kind === 'sacks') for (const [x, z, h, t] of [[0, 0.12, 0.55, 0], [0.32, -0.2, 0.5, 1], [-0.3, -0.18, 0.46, 2]]) q.tube([[x, -0.05, z, 0.24], [x, h * 0.4, z, 0.28], [x, h * 0.85, z, 0.17], [x + 0.02, h * 0.95, z, 0.06], [x + 0.03, h * 1.12, z + 0.02 * t, 0.12]], 9, [0.83, 0.74, 0.56].map(v => v * (0.92 + q.R() * 0.12)));
-    if (c.kind === 'planter') { q.box(0, 0.22, 0, 0.75, 0.24, 0.24, WOOD); q.box(0, 0.44, 0, 0.79, 0.03, 0.28, TIMBER); q.box(0, 0.45, 0, 0.68, 0.03, 0.18, [0.3, 0.22, 0.16]); q.bloom(-0.65, 0.65, 0.5, 0, 0.15, 22); }
-    if (c.kind === 'cart') {
-      q.box(0, 0.72, 0, 1.0, 0.04, 0.55, WOOD); for (const z of [-0.56, 0.56]) { q.box(0, 0.9, z, 1.0, 0.16, 0.03, TIMBER); const w = new Site(s, ...q.p(-0.1, 0.5, z * 1.2), c.turn); for (let k = 0; k < 14; k++) { const a = k / 14 * 2 * PI, b = (k + 1) / 14 * 2 * PI; w.beam([sin(a) * 0.47, cos(a) * 0.47, 0], [sin(b) * 0.47, cos(b) * 0.47, 0], 0.045, DARK); if (k % 2 === 0) w.beam([0, 0, 0], [sin(a) * 0.45, cos(a) * 0.45, 0], 0.025, WOOD); } w.box(0, 0, 0, 0.07, 0.07, 0.07, IRON); q.beam([0.9, 0.72, z * 0.8], [2.1, 0.42, z * 0.8], 0.035, TIMBER); }
-      for (let k = 0; k < 7; k++) q.tube([[-0.7 + (k % 4) * 0.42, 0.74, k > 3 ? 0.2 : -0.2, 0.2], [-0.7 + (k % 4) * 0.42, 1.0 + q.R() * 0.12, k > 3 ? 0.2 : -0.2, 0.16]], 8, [0.86, 0.74, 0.4]);
-    }
   }
   for (const f of FENCES) for (let i = 1; i < f.length; i++) {
     const [a, b] = [f[i - 1], f[i]], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.round(L / 1.3), q = new Site(s, 0, 0, 0, 0), P = t => { const x = lerp(a[0], b[0], t), z = lerp(a[1], b[1], t); return [x, Y(x, z), z]; };
@@ -198,7 +219,6 @@ export function townMesh(world) {
     const q = new Site(s, COOP.x, Y(COOP.x, COOP.z), COOP.z, -2.2, 3); for (const [x, z] of [[-0.6, -0.4], [0.6, -0.4], [-0.6, 0.4], [0.6, 0.4]]) q.box(x, 0.25, z, 0.05, 0.3, 0.05, TIMBER); q.box(0, 0.85, 0, 0.75, 0.42, 0.55, [0.72, 0.4, 0.3]); q.box(0, 0.75, 0.56, 0.17, 0.24, 0.02, DARK); q.beam([0, 0.5, 0.6], [0, 0.02, 1.35], 0.08, WOOD); for (const e of [1, -1]) q.tri([e * 0.75, 1.27, -0.55 * e], [e * 0.75, 1.75, 0], [e * 0.75, 1.27, 0.55 * e], [0.72, 0.4, 0.3]); q.roof(0.75, 0.55, 1.27, 0.48, ROOFS.slate, { over: 0.14, end: 0.12 });
   }
   // Inscribed stones, and the four that answer elements
-  for (const o of STONES) { const q = new Site(s, o.x, Y(o.x, o.z), o.z, o.id * 1.3 + 0.4); q.tube([[0, -0.4, 0, 0.62], [0, 0.12, 0, 0.56]], 7, STONE, { kind: 0, flat: true }); q.box(0, 0.85, 0, 0.42, 0.8, 0.17, STONE, 0, 0); q.box(0, 1.68, 0, 0.32, 0.1, 0.15, STONE, 0, 0); for (let k = 0; k < 6; k++) q.box((k % 2 ? 0.05 : -0.04), 1.42 - k * 0.17, 0.175, 0.26 - (k % 3) * 0.05, 0.022, 0.008, [0.35, 0.95, 0.78], 0, 2); q.box(0, 1.6, 0.16, 0.06, 0.05, 0.012, [0.35, 0.95, 0.78], PI / 4, 2); }
   for (const o of SEALS) { const q = new Site(s, o.x, Y(o.x, o.z), o.z, 0.52); q.tube([[0, -0.4, 0, 0.66], [0, 0.14, 0, 0.62], [0, 0.18, 0, 0.5]], 8, PALE, { kind: 0, flat: true }); q.tube([[0, 0.16, 0, 0.42], [0, 1.0, 0, 0.32], [0, 1.08, 0, 0.44], [0, 1.2, 0, 0.44]], 8, STONE, { kind: 0, flat: true }); q.tube([[0, 0.6, 0, 0.385], [0, 0.66, 0, 0.38]], 8, BRASS, { flat: true, cap: false }); }
   return s.v;
 }
@@ -233,6 +253,8 @@ const PIECES = {
   lakemint(q) { for (let k = 0; k < 7; k++) { const a = k * 0.9 + 0.3, d = k ? 0.09 : 0, x = sin(a) * d, z = cos(a) * d, h = 0.2 + q.R() * 0.16; q.beam([x, -0.03, z], [x * 1.3, h, z * 1.3], 0.006, [0.3, 0.55, 0.42], 3); for (let j = 1; j < 5; j++) for (const s of [0, PI]) { const b = a + j * 1.57 + s, y = h * j / 4.3, l = 0.085 * (1.25 - j * 0.17), t = [x * 1.2 + sin(b) * l, y + 0.03, z * 1.2 + cos(b) * l], w = [cos(b) * l * 0.35, 0, -sin(b) * l * 0.35], m = [x * 1.2 + sin(b) * l * 0.5, y + 0.03, z * 1.2 + cos(b) * l * 0.5]; q.quad([x * 1.2, y, z * 1.2], add(m, w, -1), t, add(m, w), [0.5, 0.86, 0.66], 3); } } },
   amberberry(q) { for (let k = 0; k < 34; k++) { const y = 1 - (k + 0.5) / 34 * 1.5, a = k * 2.4, r = Math.sqrt(Math.max(0, 1 - y * y)), c = [sin(a) * r * 0.3, 0.22 + y * 0.2, cos(a) * r * 0.3], n = norm([c[0], y * 0.3 + 0.12, c[2]]), u = norm(cross(n, [0.1, 1, 0.2])), v = cross(n, u), g = 0.75 + (k % 4) * 0.12; q.quad(add(add(c, u, -0.11), v, -0.02), add(c, v, -0.1), add(add(c, u, 0.11), n, 0.03), add(c, v, 0.1), [0.3 * g, 0.55 * g, 0.24 * g], 3); if (k % 3 === 0) { const p = add(c, n, 0.055); q.tube([[p[0], p[1] - 0.032, p[2], 0.008], [p[0], p[1], p[2], 0.034], [p[0], p[1] + 0.03, p[2], 0.01]], 7, [1, 0.62, 0.16]); } } },
   windbell(q) { for (const [x, z, h, b] of [[0, 0, 0.46, 0.1], [0.1, 0.05, 0.36, -0.09], [-0.08, 0.08, 0.3, 0.08]]) { const top = [x + b, h, z]; q.beam([x, -0.03, z], [x + b * 0.3, h * 0.7, z], 0.007, [0.4, 0.62, 0.42], 3); q.beam([x + b * 0.3, h * 0.7, z], top, 0.006, [0.4, 0.62, 0.42], 3); for (const [d, k] of [[0, 1], [0.35, 0.8]]) { const y = h - d * h * 0.55 - 0.03, u = lerp(top[0], x + b * 0.3, d) + (d ? 0.05 : 0); q.tube([[u, y + 0.03, z, 0.012], [u, y, z, 0.034 * k], [u, y - 0.055 * k, z, 0.04 * k], [u, y - 0.085 * k, z, 0.058 * k]], 9, [0.66, 0.72, 1], { kind: 3 }); q.tube([[u, y - 0.1 * k, z, 0.004], [u, y - 0.085 * k, z, 0.013], [u, y - 0.07 * k, z, 0.004]], 6, [0.8, 0.9, 1], { kind: 2 }); } for (let k = 0; k < 3; k++) { const a = k * 2.1 + x * 9; q.tri([x, 0, z], [x + sin(a) * 0.16, 0.1, z + cos(a) * 0.16], [x + sin(a + 0.3) * 0.05, 0.07, z + cos(a + 0.3) * 0.05], [0.4, 0.62, 0.42], 3); } } },
+  frostcap(q) { for (const [x, z, h, r] of [[0, 0, 0.2, 0.12], [0.14, 0.03, 0.13, 0.08], [-0.06, 0.13, 0.15, 0.085], [-0.1, -0.09, 0.09, 0.055]]) { q.tube([[x, -0.05, z, r * 0.34], [x, h, z, r * 0.24]], 7, [0.86, 0.9, 0.94]); q.tube([[x, h - 0.03, z, r], [x, h + r * 0.35, z, r * 0.86], [x, h + r * 0.95, z, r * 0.42], [x, h + r * 1.25, z, 0.005]], 10, [0.52, 0.76, 0.92]); q.tube([[x, h - 0.035, z, r * 0.4], [x, h - 0.03, z, r]], 10, [0.8, 0.95, 1], { kind: 2, cap: false }); } },
+  shard(q) { for (const [x, z, h, l, r] of [[0, 0, 0.55, 0.05, 0.06], [0.13, 0.05, 0.34, 0.12, 0.045], [-0.12, 0.06, 0.4, -0.14, 0.045], [0.02, -0.13, 0.28, 0.02, 0.04]]) q.tube([[x, -0.08, z, r * 0.7], [x + l * 0.4, h * 0.45, z, r], [x + l * 0.2, h * 0.75, z + 0.03, r * 0.6], [x + l, h, z, 0.004]], 5, [0.7, 0.72, 1], { flat: true, kind: 2 }); },
   ore(q) { q.tube([[0, -0.15, 0, 0.34], [0.02, 0.13, 0, 0.3], [0.03, 0.26, 0.01, 0.13]], 7, [0.5, 0.48, 0.5], { flat: true, kind: 0 }); for (const [x, z, h, l] of [[0.03, 0.02, 0.52, 0.02], [0.17, 0.06, 0.36, 0.1], [-0.14, 0.08, 0.38, -0.09], [0.02, -0.17, 0.34, 0.02], [0.1, 0.18, 0.26, 0.06]]) q.tube([[x * 0.8, 0.02, z * 0.8, 0.062], [x + l * 0.4, h * 0.72, z, 0.055], [x + l * 0.6, h, z, 0.004]], 5, [0.5, 0.78, 0.95], { flat: true }); },
   hen(q) {
     const W = [1, 1, 1], R = [0.86, 0.24, 0.2], Y = [0.95, 0.7, 0.25];
@@ -252,7 +274,8 @@ export function pieces() {
 }
 
 // Houses on the map, in the picture's own metres
-export function drawTown(c, off) {
-  for (const h of HOUSES) { c.save(); c.translate(h.x + off, h.z + off); c.rotate(-h.turn); c.fillStyle = `rgb(${ROOFS[h.roof].map(v => v * 235).join()})`; c.strokeStyle = '#3a2a22'; c.lineWidth = 0.7; c.fillRect(-h.hx - 0.4, -h.hz - 0.4, h.hx * 2 + 0.8, h.hz * 2 + 0.8); c.strokeRect(-h.hx - 0.4, -h.hz - 0.4, h.hx * 2 + 0.8, h.hz * 2 + 0.8); c.beginPath(); c.moveTo(-h.hx, 0); c.lineTo(h.hx, 0); c.stroke(); c.restore(); }
+export function drawTown(c, off, houses = HOUSES) {
+  for (const h of houses) { c.save(); c.translate(h.x + off, h.z + off); c.rotate(-h.turn); c.fillStyle = `rgb(${ROOFS[h.roof].map(v => v * 235).join()})`; c.strokeStyle = '#3a2a22'; c.lineWidth = 0.7; c.fillRect(-h.hx - 0.4, -h.hz - 0.4, h.hx * 2 + 0.8, h.hz * 2 + 0.8); c.strokeRect(-h.hx - 0.4, -h.hz - 0.4, h.hx * 2 + 0.8, h.hz * 2 + 0.8); c.beginPath(); c.moveTo(-h.hx, 0); c.lineTo(h.hx, 0); c.stroke(); c.restore(); }
+  if (houses !== HOUSES) return;
   c.fillStyle = '#efe2c4'; c.strokeStyle = '#3a2a22'; c.lineWidth = 0.7; c.beginPath(); c.arc(MILL.x + off, MILL.z + off, 3, 0, 7); c.fill(); c.stroke(); c.fillStyle = '#6fc0c8'; c.beginPath(); c.arc(TOWN.x + off, TOWN.z + off, 2.2, 0, 7); c.fill(); c.stroke();
 }

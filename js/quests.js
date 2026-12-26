@@ -2,9 +2,11 @@
 // No drawing here. `events` tells the rest of the game what happened.
 import { DROPS, GRADES, ITEMS, KNOWN, RECIPES } from './items.js';
 import { CHESTS, GEARS, HENS, LAMPS, LETTERS, REGROW, SEALS, STONES, TOWN, WISPS } from './places.js';
+import { BEHIND, BRAZIERS, COAST_CHESTS, EYE, GATE, HARBOUR, SHARDS, SPIRES, TABLETS } from './coast.js';
 
-// A step is finished by one of: goto [x, z, r], talk (with lines, and `give` to hand things over), kill [kind, n], have { item: n },
-// cook [item], friends n, lights n, shrine, or a number of seals, lamps, hens, letters or stones.
+// A step is finished by one of: goto [x, z, r, least height], talk (with lines, and `give` to hand things over), kill [kind, n], have { item: n },
+// cook [item], friends n, lights n, shrine, read (number of a tablet), words (the name spoken at the door), or a number of seals, lamps, hens, letters, stones,
+// braziers, spires, shards or tablets. land: 'main' for places across the strait.
 // A line is what the person says, or ['liora', text] for an answer.
 export const QUESTS = {
   breath: {
@@ -47,6 +49,49 @@ export const QUESTS = {
     ],
     reward: { coins: 600, xp: 400, items: { heart: 1, stew: 3 } },
   },
+  crossing: {
+    main: true, after: 'lights', name: 'Across the Strait', text: 'The wind is home, but the one who called it away is not found. The second stone lies on the mainland, where it snows out of season. A ferry goes from the landing stage south of the lighthouse meadow.',
+    steps: [
+      { text: 'Find the ferry south of the lighthouse meadow', talk: 'ferry', lines: ['There you are. Twelve lights and a shrine, was it?', ['liora', 'Who told you?'], 'The wind did. It is very talkative, now that it is back.', 'I sail to Saltmere and home again. I take no coin. People forget to pay me anyway. People forget me in general.', ['liora', 'What is your name?'], 'It does not stay. Say "ferry" loudly, and I will turn round. Come aboard whenever you like.'] },
+      { text: 'Cross the strait with the ferrywoman and enter Saltmere', goto: [HARBOUR.x, HARBOUR.z, 15], land: 'main' },
+      { text: 'Speak to Maud Tarrant, the harbourmaster', talk: 'maud', lines: ['A boat! With somebody in it! Do you know how long I have been harbourmaster of an empty harbour?', ['liora', 'Since the wind stopped?'], 'Before that. Nine days before that it began to snow in the west. In high summer. On my washing.', 'The White Court up there does not answer. The beacons on the pass went out one after the other. And in the east the Storm Gate thunders all night, and there is not one cloud.', ['liora', 'I am looking for a stone. With a name on it.'], 'Stones are up at the Court. Everything worth writing down is. If you go, light those beacons, so that somebody finds you again.'] },
+    ],
+    reward: { coins: 300, xp: 260, items: { jam: 1, tart: 2 } },
+  },
+  court: {
+    main: true, after: 'crossing', name: 'Snow in Summer', text: 'Winter has come down from the mountain in the wrong season. The people of the White Court blame the lady who left. The stone that Liora is looking for stands in their courtyard.',
+    steps: [
+      { text: 'Light the three beacons on the road to the White Court', braziers: 3, land: 'main' },
+      { text: 'Something huge stands on the Glass Mere. Defeat the Hoarhart', kill: ['hart', 1], land: 'main' },
+      { text: 'Speak to the steward of the White Court', talk: 'lucan', lines: ['You have fought the Hoarhart. And it let you go, I see. It always was a fair animal.', 'It brings the snow down in autumn and carries it up in spring. Our keepers call it, by voice. This summer it was called. It came, and none of us had said a word.', ['liora', 'Then who did?'], 'We decided that Lady Yselle had. She had just left, which was convenient. We were wrong. I am drafting an apology. It is not easy, there is no form for it.', 'The stone you want is by the gate, behind the waystone. Read it. Then tell me that I am not losing my mind.'] },
+      { text: 'Read the second stone', read: 2, land: 'main' },
+      { text: 'Speak to Quill, who has followed you across the sea', talk: 'quill', lines: ['I was seasick the entire way and I would do it again. Look at it! Nothing! It is the best stone I have ever seen!', ['liora', 'There is no name on it.'], 'No. But it was not scratched out. No dust, no groove. The letters have been... taken.', 'I copied this line from an old book in spring. I have the page here. The name is gone from that as well. In my own handwriting!', ['liora', 'Somebody took a name out of everything at once.'], 'And whoever holds a name can call with it. The wind came. The stag came. What else on this coast does as it is told?', ['liora', 'A guard.'], 'The Storm Gate. Oh dear. I shall stay here, if you do not mind, and be brave from a distance.'] },
+    ],
+    reward: { coins: 500, xp: 420, items: { ore: 4, cordial: 1 } },
+  },
+  gate: {
+    main: true, after: 'court', name: 'The Gate That Opened Inward', text: 'The Storm Gate was built to keep one door shut. It stands open, and it was opened from the inside. The guard in front of it has not been relieved, and lets nobody pass.',
+    steps: [
+      { text: 'Speak to Petra on her watch before the Storm Gate', talk: 'petra', lines: ['Far enough. Do you see that? That is the Unrelieved. It has stood there longer than the Gate has had a roof.', 'It is a good suit of armour. It used to nod at me. Since the night the Gate opened it nods at nobody.', ['liora', 'Who opened the Gate?'], 'That is the bad part. It opened from inside. There were footprints. Small ones, barefoot, burnt at the edges, because lightning follows anything that leaves.', 'The three rods around the plateau feed it. Turn them away and it will be only as strong as eight hundred years of armour. That is still a lot.'] },
+      { text: 'Turn the three lightning rods away from the Gate', spires: 3, land: 'main' },
+      { text: 'Defeat the Unrelieved', kill: ['warden', 1], land: 'main' },
+      { text: 'Look behind the Gate', goto: [BEHIND.x, BEHIND.z, 4], land: 'main' },
+      { text: 'Tell Petra what is behind the Gate', talk: 'petra', lines: [['liora', 'There is one room. A chair, a lamp, and a wall covered in tally marks.'], 'How many?', ['liora', 'Eight hundred and eleven years. Somebody sat there and held another door shut. Alone.'], '...We were guarding the wrong side. We thought we were keeping something in.', ['liora', 'The last line on the wall is not a mark. It says: "Somebody is drowning within my sight. I will be quick."'], 'The night the wind stopped. A stranger was pulled out of the sea that night, they say, and nobody saw by whom.', 'So she left her chair for one hour, to save a life. And what she had been holding shut came open.', ['liora', 'Where do the footprints go?'], 'Down to the water. To where one would keep a boat.', ['liora', '...The ferry.']] },
+    ],
+    reward: { coins: 700, xp: 520, items: { ore: 5, plate: 3 } },
+  },
+  name: {
+    main: true, after: 'gate', name: 'The Name of the Wind', text: 'A woman without a name carries people over the strait, and nobody remembers her for longer than a day. She held a door shut for eight hundred and eleven years. What came through it has taken her name and her voice.',
+    steps: [
+      { text: 'Ask the ferrywoman about the chair', talk: 'ferry', lines: ['You have sand on your boots, and you have been counting. You found my chair.', ['liora', 'You are the tenth keeper.'], 'Am I? That sounds right. I shut the door in the north with my own name, the way one ties a knot. It is the strongest thing a person has.', 'What lives behind it is called the Hush. It is not cruel. It would only like everything to be quiet, and for a very long time.', ['liora', 'And then you saw someone drowning.'], 'One hour. I was gone for one hour. It slipped the knot and took the name with it. Now it calls in my voice, and everything that ever trusted me comes.', 'I cannot call it back. I do not know what to call it with. And nobody can tell me, because everyone has forgotten.', ['liora', 'A name is not only in books. People name things after each other.'], '...Do they? Then go north, Liora, to the Still Eye. And keep your ears open on the way. I will follow, if I remember to.'] },
+      { text: 'Go north to the Still Eye', goto: [EYE.x, EYE.z + 24, 9], land: 'main' },
+      { text: 'Defeat the Hush', kill: ['hush', 1], land: 'main' },
+      { text: 'Speak the name at the door in the north', words: 1, land: 'main' },
+      { text: 'Turn round', talk: 'ferry', lines: ['Say it again.', ['liora', 'Aurel. It is the name of our island. Aurel Isle. We have been saying it every day.'], 'They named the island after me? I only stepped out for the afternoon.', ['liora', 'Eight hundred and eleven years.'], '...It was a long afternoon.', 'Do you hear? It is shutting. And I am not holding it. A name that a whole island says every morning is a better knot than one that a single person keeps to herself.', ['liora', 'Then you do not have to go back to the chair.'], 'No. I have a boat. I have become fond of the boat.', 'Go home, Liora. Tell the old woman with the weather book that Aurel says thank you. And that I am sorry about her hat.'] },
+      { text: 'Bring the greeting to Hesper in Weathervale', talk: 'hesper', lines: ['Aurel says... Sit down. No, let me sit down.', 'I have written that name at the top of every page for forty years. "Weather on Aurel Isle." I never once asked who she was.', ['liora', 'She says she is sorry about your hat.'], 'It was a terrible hat.', 'South-westerly, light, with voices in it. That is what I shall write today. Your grandmother would have complained that you took so long. She would have told everybody, too.', 'Stay for supper, Warden. All of you. Bram has pushed the tables together.'] },
+    ],
+    reward: { coins: 1500, xp: 900, items: { heart: 2, dumplings: 2 } },
+  },
 
   hens: {
     giver: 'juniper', name: 'Hens at Large', text: 'Five hens have left the coop of Weathervale. Juniper says it was not her fault, before anyone asked.',
@@ -84,13 +129,77 @@ export const QUESTS = {
     steps: [{ text: 'Read the inscribed stones', stones: 6 }, { text: 'Tell Quill what they say', talk: 'quill', lines: ['"Ask who closed the door." Oh, I do not like that at all. I love it.', 'So the masons\' Cairns were listening too. To the same voice, I would bet my pencil.', 'Here, for your trouble: a page I use as a bookmark. It is a recipe, I believe.'] }],
     reward: { coins: 260, xp: 200, items: { heart: 1 } },
   },
+  picnic: {
+    giver: 'brisa', name: 'Provisions for an Explosion', text: 'Brisa has come over the strait with a sword like an anvil and nothing to eat. She says these two facts are related.',
+    offer: ['Hello! Is that lighthouse still standing? Good. Then the third one went wide.', ['liora', 'The third what?'], 'Festival rocket. No wind to carry them, so they come down where they like. I want a word with whoever turned it off, and I will not do it hungry.', 'Two amberberry tarts and my sword is yours. The pot by the inn will do. I would bake them myself, but, well. You saw the third one.'],
+    steps: [{ text: 'Get two amberberry tarts. The pot by the inn in Weathervale can make them', have: { tart: 2 } }, { text: 'Bring the tarts to Brisa', talk: 'brisa', give: { tart: 2 }, lines: ['Oh, look at them. They are holding hands.', '...Right. Fed. Where is the wind? Which of these hills do I hit?', ['liora', 'None of the hills.'], 'We will see how the day goes. Lead on!'] }],
+    reward: { join: 'brisa', coins: 60, xp: 60 },
+  },
+  soundings: {
+    giver: 'nerys', name: 'Soundings', text: 'Nerys has listened to Mirror Lake for two days. She needs somebody to swim out to the middle and be quiet there.',
+    offer: ['Stand still. There. Did you hear it?', ['liora', 'No.'], 'Neither did I. A lake ought to answer when you drop a stone into it. This one only listens.', 'Swim out to the middle and wait a moment. I will hear from here whether the bottom has moved.'],
+    steps: [{ text: 'Swim out to the middle of Mirror Lake', goto: [60, 34, 5] }, { text: 'Ask Nerys what she heard', talk: 'nerys', lines: ['It held its breath when you came. Water does not do that for just anyone.', 'My home lies under a tide that has forgotten to turn. You are going to remind it, I think.', 'I will come along. I do not take up much room.'] }],
+    reward: { join: 'nerys', coins: 80, xp: 80 },
+  },
+  instrument: {
+    giver: 'odile', name: 'A Properly Calibrated Hat', text: 'Odile measures thunder that has no clouds. Her instrument needs sky iron and windbells. Her instrument is a hat.',
+    offer: ['Do not move! You are standing in my experiment. No, stay. Now you are part of it.', 'Thunder over the strait, and not one cloud. Impossible! I have nine pages on why. I need better readings, and the hat is out of tune.', ['liora', 'The hat.'], 'Three pieces of sky iron for the brim. Three windbells for the point. Both like high ground. I will hold the hypothesis.'],
+    steps: [{ text: 'Gather sky iron and windbells on high ground', have: { ore: 3, windbell: 3 } }, { text: 'Bring them to Odile', talk: 'odile', give: { ore: 3, windbell: 3 }, lines: ['There. Hear that? It hums in a minor key. That is north-north-dreadful.', 'The readings all bend towards one person, and she is standing in front of me with sand on her boots.', 'You are the most interesting anomaly on this island. I am coming with you. For science, and because you know where the food is.'] }],
+    reward: { join: 'odile', coins: 120, xp: 110 },
+  },
+  duel: {
+    giver: 'yselle', name: 'Terms of a Duel', text: 'Yselle of the White Court will not travel with a stranger whose hand she has not judged. Hollow Guards will do as opponents.',
+    offer: ['Halt. You hold your sword like a broom.', ['liora', 'I use it like one, too.'], 'I crossed the strait because it is snowing in my city, in summer, and they say I am the reason. I intend to find a better one.', 'I do not travel with people I have to rescue. Two of those hollow suits of armour. Bring them down, and I will take back the remark about the broom.'],
+    steps: [{ text: 'Defeat Hollow Guards', kill: ['guard', 2] }, { text: 'Return to Yselle', talk: 'yselle', lines: ['Eleven steps for the first, fourteen for the second. I was not counting.', 'The remark is withdrawn. You hold it like an oar. That is an improvement.', 'I would be honoured to walk beside you. Slightly ahead, if possible.'] }],
+    reward: { join: 'yselle', coins: 150, xp: 130 },
+  },
+  vigil: {
+    giver: 'raika', name: 'The View from the Needle', text: 'Raika follows footprints that end at the foot of the Lone Needle. She wants to know whether they go on at the top.',
+    offer: ['Stop there. Show me your boots.', '...Too small. You may pass.', ['liora', 'Whose boots are you looking for?'], 'I kept a gate. Something walked out through it, and its trail ends at this rock. Either it flew, or it climbed.', 'I do not leave a post without relief. Go up and look. I will hold the ground.'],
+    steps: [{ text: 'Climb to the top of the Lone Needle', goto: [88, -45, 9, 40] }, { text: 'Tell Raika what is up there', talk: 'raika', lines: ['One light, and bare rock. Hm.', ['liora', 'And the edge was scorched. On the side of the strait.'], 'So it crossed. Then my post is no longer here.', 'You climb well and you answer what you are asked. I will stand guard over you instead. Do you have any jam?'] }],
+    reward: { join: 'raika', coins: 150, xp: 130 },
+  },
+  debt: {
+    giver: 'isolde', name: 'One Line Left', text: 'Isolde owes her life to a stranger from this coast. Until she finds them, she would like to be useful, beginning with the largest thing in sight.',
+    offer: ['Good day. Is this your island? Then I owe you for two nights of standing on it.', ['liora', 'You do not.'], 'It is already in the book.', 'I was pulled from the sea the night the wind stopped. They left no name. I pay what I owe, so I shall serve this coast until I learn it.', 'One of those walking stones troubles the people here. Fell a Cairn with your own hand, so I know whose side I am standing on.'],
+    steps: [{ text: 'Defeat a Cairn', kill: ['cairn', 1] }, { text: 'Return to Isolde', talk: 'isolde', lines: ['I felt it fall from here. Thank you. That is one line for you, on the good side.', 'Someone who does that for strangers might also pull one out of the sea.', ['liora', 'It was not me.'], 'So you say. I shall come along in any case, and keep the book open.'] }],
+    reward: { join: 'isolde', coins: 200, xp: 160 },
+  },
+  dumplings: {
+    giver: 'odo', name: 'Clockwise', text: 'Odo of the Dry Anchor has invented a dumpling. It needs frostcaps, which grow in the snow, where Odo does not go.', learn: 'dumplings',
+    offer: ['Look at this harbour. Snow in the hills, and not one of these long faces thinks: mushrooms!', 'Frostcaps grow where it is white. Three of them, and one amberberry for the middle. My own recipe. I dreamed it.', 'You pick, you cook, I eat. That is called a guild.'],
+    steps: [{ text: 'Gather frostcaps in the snow, and an amberberry', have: { frostcap: 3, amberberry: 1 }, land: 'main' }, { text: 'Cook Frostcap Dumplings at the pot by the inn', cook: ['dumplings'] }, { text: 'Let Odo taste them', talk: 'odo', give: { dumplings: 1 }, lines: ['...You stirred clockwise. I can tell.', 'I must sit down. Take this. Take the recipe. Take a dumpling. No, that one is mine.'] }],
+    reward: { coins: 260, xp: 180, items: { dumplings: 1, frostcap: 3 } },
+  },
+  glass: {
+    giver: 'sela', name: 'Where Lightning Walked', text: 'Every bolt that hits the east coast leaves a piece of glass in the ground. Sela wants five of them, and would rather not be there when the sixth is made.',
+    offer: ['See this? Lightning went through the sand, once, and left its footprint. Storm glass. You cannot make it, you can only be nearby.', 'Five good pieces are lying about below the Gate. I would go myself, but I am mostly made of copper buckles.'],
+    steps: [{ text: 'Collect storm glass in the east', shards: 5, land: 'main' }, { text: 'Bring the storm glass to Sela', talk: 'sela', give: { glass: 5 }, lines: ['Oh, these are lovely. This one is still warm. Is it supposed to hum?', 'I will make lenses for the beacons. One day somebody will see a light through the snow and not know that it was you. Here, that ought to be worth something.'] }],
+    reward: { coins: 420, xp: 240, items: { ore: 6, quillfork: 2 } },
+  },
+  jam: {
+    giver: 'petra', needs: 'gate', name: 'Relief', text: 'There has been a jam jar on the outer watch for as long as anybody can remember. It is empty. This is bad for discipline.', learn: 'jam',
+    offer: ['With the big one gone I have the whole plateau to myself. Do you know what is missing?', ['liora', 'A second guard?'], 'Jam. The one before me left an empty jar and a note: "Four amberberries. Do not let it boil over." I have no pot up here.'],
+    steps: [{ text: 'Cook Amberberry Jam at a pot', cook: ['jam'] }, { text: 'Bring the jam to Petra', talk: 'petra', give: { jam: 1 }, lines: ['Hm.', '...Hm.', 'Right. The Gate may fall over now, for all I care. Thank you. That is the first time that anyone has relieved this post.'] }],
+    reward: { coins: 240, xp: 200, items: { rivet: 1 } },
+  },
+  tablets: {
+    giver: 'lucan', needs: 'court', name: 'An Inventory of Silence', text: 'If one name can vanish from every page, Lucan would like to know what else is written on the coast, before it goes missing too.',
+    offer: ['I am making a list of everything that is written on stone between here and the sea. I have not slept well.', 'There are five. One you know. Read the others and tell me what they say. If a line is empty, tell me that as well. Especially that.'],
+    steps: [{ text: 'Read the inscribed stones of the mainland', tablets: 5, land: 'main' }, { text: 'Report to Lucan', talk: 'lucan', lines: ['"The people of her island gave it her own name." Read that to me again.', '...I see. No. I shall say nothing. It is not my name to find.', 'You have the thanks of the White Court, in writing, in three copies, kept in three different rooms.'] }],
+    reward: { coins: 480, xp: 300, items: { heart: 1, windbell: 4 } },
+  },
+  bounty4: { giver: 'coastboard', name: 'Notice: Teeth in the Snow', text: 'White wolves on the pass. They are polite, they howl first. Reward per howl. Maud Tarrant.', steps: [{ text: 'Defeat Rimefangs', kill: ['wolf', 6], land: 'main' }], reward: { coins: 380, xp: 200, items: { frostcap: 2 } } },
+  bounty5: { giver: 'coastboard', needs: 'bounty4', name: 'Notice: Do Not Fly Kites', text: 'Because the kites fly back. Beware of Stormkites on the east road.', steps: [{ text: 'Defeat Stormkites', kill: ['kite', 6], land: 'main' }], reward: { coins: 460, xp: 240, items: { ore: 4 } } },
+  bounty6: { giver: 'coastboard', needs: 'bounty5', name: 'Notice: Quiet Visitors', text: 'Figures in felt are walking about and wrapping things up. They have done my door bell. Please make them stop.', steps: [{ text: 'Defeat Muffled Ones', kill: ['muffle', 5], land: 'main' }], reward: { coins: 560, xp: 300, items: { felt: 2, tonic: 2 } } },
   bounty1: { giver: 'board', name: 'Notice: Walking Hedges', text: 'Wanted: fewer bramblekin. Paid per hedge. Signed, the whole street.', steps: [{ text: 'Defeat bramblekin', kill: ['bramble', 8] }], reward: { coins: 160, xp: 90 } },
   bounty2: { giver: 'board', needs: 'bounty1', name: 'Notice: Lights Over the Lake Road', text: 'Cindermoths have eaten two scarves and a sail. Please.', steps: [{ text: 'Defeat cindermoths', kill: ['moth', 5] }], reward: { coins: 220, xp: 120, items: { windbell: 2 } } },
   bounty3: { giver: 'board', needs: 'bounty2', name: 'Notice: Armour, No Owner', text: 'Empty armour is standing about with a halberd. It is upsetting the goats.', steps: [{ text: 'Defeat Hollow Guards', kill: ['guard', 4] }], reward: { coins: 320, xp: 180, items: { ore: 4 } } },
 };
 export const FIRST = 'breath';
-const COUNTED = { seals: SEALS.length, lamps: LAMPS.length, hens: HENS.length, letters: LETTERS.length, stones: STONES.length, gears: GEARS.length };
-const LISTS = [...Object.keys(COUNTED), 'chests', 'wisps'], ALL = { ...COUNTED, chests: CHESTS.length, wisps: WISPS.length };
+const COUNTED = { seals: SEALS.length, lamps: LAMPS.length, hens: HENS.length, letters: LETTERS.length, stones: STONES.length, gears: GEARS.length, braziers: BRAZIERS.length, spires: SPIRES.length, shards: SHARDS.length, tablets: TABLETS.length, words: 1 };
+const LISTS = [...Object.keys(COUNTED), 'chests', 'wisps'], ALL = { ...COUNTED, chests: CHESTS.length + COAST_CHESTS.length, wisps: WISPS.length };
+const BOSSES = ['hart', 'warden', 'hush'];
 const whole = v => Math.max(0, Math.floor(Number(v) || 0));
 
 export class Journey {
@@ -105,6 +214,7 @@ export class Journey {
     this.quests = {}; for (const id in QUESTS) { const q = save.quests?.[id]; if (q) this.quests[id] = { step: Math.min(whole(q.step), QUESTS[id].steps.length - 1), n: whole(q.n), done: !!q.done }; }
     this.tracked = QUESTS[save.tracked] ? save.tracked : null;
     if (!this.quests[FIRST]) this.begin(FIRST);
+    for (const id in QUESTS) if (QUESTS[id].main && this.isDone(QUESTS[id].after) && !this.quests[id]) this.begin(id); // chapters that were written later
     this.check(); if (!this.isActive(this.tracked)) this.tracked = this.nextTracked();
   }
   saved() {
@@ -119,7 +229,7 @@ export class Journey {
   add(id, n = 1, quiet = false) { if (id === 'coins') this.coins += n; else this.bag[id] = this.count(id) + n; if (!quiet) this.emit('gain', { id, n }); this.check(); }
   has(cost) { return Object.entries(cost).every(([id, n]) => this.count(id) >= n); }
   spend(cost) { if (!this.has(cost)) return false; for (const [id, n] of Object.entries(cost)) if (id === 'coins') this.coins -= n; else if (!(this.bag[id] -= n)) delete this.bag[id]; return true; }
-  reward(r) { if (r.coins) this.add('coins', r.coins); for (const [id, n] of Object.entries(r.items || {})) this.add(id, n); if (r.xp) this.emit('xp', { n: r.xp }); }
+  reward(r) { if (r.coins) this.add('coins', r.coins); for (const [id, n] of Object.entries(r.items || {})) this.add(id, n); if (r.xp) this.emit('xp', { n: r.xp }); if (r.join) this.emit('join', { id: r.join }); }
 
   cook(id, n = 1) {
     if (!this.recipes.includes(id) || !this.spend(Object.fromEntries(Object.entries(RECIPES[id]).map(([k, v]) => [k, v * n])))) return false;
@@ -137,7 +247,7 @@ export class Journey {
   find(kind, id) {
     if (this[kind].includes(id)) return false;
     this[kind].push(id);
-    if (kind === 'gears') this.add('gear'); if (kind === 'letters') this.add('letter');
+    if (kind === 'gears') this.add('gear'); if (kind === 'letters') this.add('letter'); if (kind === 'shards') this.add('glass');
     this.check(); return true;
   }
   open(chest, rand = Math.random) { // a chest
@@ -152,10 +262,14 @@ export class Journey {
   slain(kind, rand = Math.random) {
     const [coins, item, chance] = DROPS[kind];
     this.foes[kind] = (this.foes[kind] || 0) + 1;
+    if (BOSSES.includes(kind)) this.picked[`boss-${kind}`] = this.clock; // they come back like plants do
     this.add('coins', Math.round(coins * (0.8 + rand() * 0.4)));
     if (rand() < chance || (item === 'cinder' && this.isActive('forge'))) this.add(item);
     this.each('kill', s => (s.kill[0] === kind ? 1 : 0));
   }
+
+  // A boss waits for its step of the story. Once the chapter is over it returns, a day after it fell
+  dares({ kinds, when: [quest, step] }) { return this.isActive(quest) ? this.quests[quest].step === step : this.isDone(quest) && this.grown({ id: `boss-${kinds[0]}` }); }
 
   // ---------- Quests ----------
 
@@ -167,7 +281,7 @@ export class Journey {
   begin(id) {
     if (this.quests[id]) return;
     this.quests[id] = { step: 0, n: 0, done: false }; this.emit('quest', { what: 'new', id });
-    if (QUESTS[id].learn === 'stew') this.learn('stew');
+    if (QUESTS[id].steps.some(s => s.cook?.[0] === QUESTS[id].learn && s.cook)) this.learn(QUESTS[id].learn); // no one can cook what they do not know
     if (QUESTS[id].main || !this.isActive(this.tracked)) this.tracked = id;
     this.check();
   }
@@ -184,7 +298,7 @@ export class Journey {
   met(id) {
     const s = this.step(id), p = this.progress(id);
     if (p) return p[0] >= p[1];
-    return s.shrine ? this.facts().done : s.cook ? this.quests[id].n > 0 : false; // places and people report themselves
+    return s.read != null ? this.tablets.includes(s.read) : s.shrine ? this.facts().done : s.cook ? this.quests[id].n > 0 : false; // places and people report themselves
   }
   check() { // moves every quest on as far as it goes
     if (this.busy) return;
@@ -203,7 +317,7 @@ export class Journey {
     if (this.tracked === id) this.tracked = this.nextTracked();
   }
   each(kind, amount) { for (const id of this.active()) if (this.step(id)?.[kind]) this.quests[id].n += amount(this.step(id)); this.check(); }
-  arrive(x, z) { for (const id of this.active()) { const g = this.step(id).goto; if (g && Math.hypot(x - g[0], z - g[1]) < g[2]) { this.advance(id); this.check(); } } }
+  arrive(x, z, y = Infinity, land = null) { for (const id of this.active()) { const s = this.step(id), g = s.goto; if (g && (!land || land === (s.land || 'isle')) && Math.hypot(x - g[0], z - g[1]) < g[2] && y >= (g[3] ?? -Infinity)) { this.advance(id); this.check(); } } }
 
   // What a person or the notice board has to say about quests: a finished step first, then something new
   business(who) {

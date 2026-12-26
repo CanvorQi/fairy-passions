@@ -34,7 +34,7 @@ test('letters can be reached on foot or on wings', () => {
 });
 
 test('the people stand and walk on free ground', () => {
-  for (const [id, f] of Object.entries(FOLK)) {
+  for (const [id, f] of Object.entries(FOLK).filter(([, f]) => f.land !== 'main')) {
     clear(id, f.x, f.z, 0.3); reachable(id, f.x, f.z);
     const way = f.walk ? [...f.walk, f.walk[0]] : [];
     for (let i = 1; i < way.length; i++) for (let t = 0; t <= 1; t += 0.02) clear(`${id} on the way`, way[i - 1][0] + (way[i][0] - way[i - 1][0]) * t, way[i - 1][1] + (way[i][1] - way[i - 1][1]) * t, 0.28);

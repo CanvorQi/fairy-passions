@@ -7,7 +7,7 @@ const HARP = [0, 1, 2, 3, 4, 3, 2, 1];
 const FLUTE = [[78, 0, 0, 81, 0, 0, 83, 0], [81, 0, 78, 0, 74, 0, 0, 0], [76, 0, 0, 79, 0, 78, 76, 0], [73, 0, 0, 0, 76, 0, 0, 0], [78, 0, 0, 81, 0, 86, 85, 0], [81, 0, 0, 78, 0, 0, 0, 0], [83, 0, 81, 0, 79, 0, 78, 0], [76, 0, 0, 0, 0, 0, 0, 0]];
 
 export class Audio {
-  constructor() { this.ctx = null; this.fight = 0; this.muted = false; this.levels = [0.6, 0.8]; }
+  constructor() { this.ctx = null; this.fight = 0; this.boss = 0; this.muted = false; this.levels = [0.6, 0.8]; }
 
   // Browsers only allow sound after a user gesture
   unlock() {
@@ -62,6 +62,11 @@ export class Audio {
         const v = this.fight;
         if (i % 4 === 0 || i === 3 || i === 6) { this.burst(t, 0.22, 0.5 * v, 'lowpass', i % 4 ? 170 : 110, this.music); this.note('sine', i % 4 ? 82 : 62, t, 0.24, 0.3 * v, 400); }
         this.burst(t + len / 2, 0.05, 0.05 * v, 'highpass', 6000, this.music); this.note('sawtooth', midi(chord[0] - 12), t, 0.24, 0.1 * v, 480);
+      }
+      if (this.boss > 0.05) { // low brass, a choir and drums that do not rest
+        const v = this.boss, low = chord[0] - 12 - (bar % 2);
+        this.note('sawtooth', midi(low + (i % 4 === 2 ? 3 : 0)), t, 0.3, 0.16 * v, 620); if (i % 2 === 0) this.burst(t, 0.3, 0.42 * v, 'lowpass', 95, this.music); if (i === 7) this.burst(t + len / 2, 0.16, 0.3 * v, 'lowpass', 210, this.music);
+        if (i === 0) for (const n of [low + 24, low + 27, low + 31]) this.pad(midi(n), t, len * 8, 0.03 * v, 'sawtooth', 0.35);
       }
       if (part && FLUTE[bar][i]) this.pad(midi(FLUTE[bar][i]), t, len * 2.7, 0.052, 'sine', 0.07);
     }
@@ -122,15 +127,19 @@ export class Audio {
   }
   swing(k = 1) { this.puff(0.2, 0.2, 'bandpass', 1500 * k); this.puff(0.1, 0.05, 'highpass', 4200 * k); }
   hit(heavy, crit) { this.puff(heavy ? 0.2 : 0.1, heavy ? 0.5 : 0.32, 'lowpass', heavy ? 700 : 1100); this.slide('triangle', heavy ? 210 : 300, 70, 0.12, 0.22); if (crit) this.beep([1760, 2349], 0.05, 0.05, 'sine'); }
-  react(name) { const f = { Scald: 520, Wildfire: 392, Overgrowth: 660, Scatter: 784 }[name]; this.beep([f, f * 1.25, f * 1.5], 0.05, 0.08, 'triangle'); }
+  react(name) { const f = { Scald: 520, Wildfire: 392, Overgrowth: 660, Scatter: 784, Freeze: 880, Shatter: 1047, Melt: 466, Rimecrack: 740, Thunderburst: 349, Livewire: 622, Stormbloom: 698, Winterthorn: 587 }[name]; this.beep([f, f * 1.25, f * 1.5], 0.05, 0.08, 'triangle'); }
   clang(k = 1) { this.beep([1210 * k, 1830 * k], 0.03, 0.09, 'triangle'); this.puff(0.12, 0.16, 'highpass', 3000); }
   vanish() { this.slide('sine', 420, 1400, 0.5, 0.07); this.puff(0.6, 0.12, 'highpass', 2600); }
   blast(k = 1) { this.puff(0.5 + 0.3 * k, 0.55 * k, 'lowpass', 520); this.slide('sine', 130, 38, 0.45, 0.4 * k); }
   loose(kind) { if (kind === 'arrow') { this.slide('triangle', 520, 160, 0.12, 0.16); this.puff(0.16, 0.14, 'highpass', 2600); } else { this.slide('sine', 640, 980, 0.16, 0.08); this.puff(0.2, 0.1, 'bandpass', 1100); } }
   hurt() { this.puff(0.16, 0.4, 'lowpass', 600); this.slide('triangle', 240, 90, 0.2, 0.2); }
   swap() { this.puff(0.25, 0.14, 'bandpass', 1800); this.beep([880, 1320], 0.05, 0.05, 'sine'); }
-  cast(el) { const f = { Gale: 587, Ember: 392, Tide: 523, Bloom: 659 }[el] || 587; this.beep([f, f * 1.5, f * 2], 0.07, 0.08, 'triangle'); this.puff(0.5, 0.18, 'bandpass', f * 1.6); }
+  zap() { this.slide('sawtooth', 1500, 180, 0.12, 0.035); this.puff(0.14, 0.12, 'highpass', 3200); }
+  cast(el) { const f = { Gale: 587, Ember: 392, Tide: 523, Bloom: 659, Frost: 784, Storm: 440 }[el] || 587; this.beep([f, f * 1.5, f * 2], 0.07, 0.08, 'triangle'); this.puff(0.5, 0.18, 'bandpass', f * 1.6); }
   burstCall() { this.beep([392, 587, 784, 1175, 1568], 0.08, 0.1, 'triangle'); this.puff(0.9, 0.2, 'bandpass', 900); }
+  roar(el) { if (!this.ctx) return; const f = { Frost: 150, Storm: 92, Tide: 240 }[el] || 130; for (const k of [1, 1.27, 1.89]) this.slide('sawtooth', f * k * 1.5, f * k * 0.7, 1.3, 0.11); this.puff(1.3, 0.5, 'lowpass', 420); }
+  toll() { this.beep([196, 293, 415], 0.004, 0.13, 'sine'); this.slide('sine', 98, 92, 1.6, 0.25); }
+  thunder(k) { if (!this.ctx) return; const t = this.ctx.currentTime + 0.25 + (1 - k) * 1.2; this.burst(t, 1.9, 0.5 * k, 'lowpass', 190); this.burst(t + 0.3, 1.4, 0.35 * k, 'lowpass', 90); }
   fanfare() { this.beep([587, 740, 880, 1175, 880, 1175, 1480, 1760], 0.14, 0.1, 'triangle'); }
 
   // Used by the studio ident

@@ -218,7 +218,7 @@ export class Actor {
     }
     this.feet = feet;
     if (P.tw > 0.03) { // left hand on the shaft, ahead of the right
-      const h = rot[B.handR], a = qrot(h, armDir(-1)), dir = add(scale(qrot(h, [0, 0, 1]), cos(P.gR)), a, sin(P.gR)), at = add(add(pos[B.handR], a, 0.07), dir, 0.42);
+      const h = rot[B.handR], a = qrot(h, armDir(-1)), dir = add(scale(qrot(h, [0, 0, 1]), cos(P.gR)), a, sin(P.gR)), at = add(add(pos[B.handR], a, 0.07), dir, this.reach ?? 0.42);
       const L = LIMB.L, down = qrot(qr, norm([0.7, -0.7, -0.1])), m = middle(pos[B.armL], at, L.a1, L.a2, down), fwd = scale(down, -1), blend = (p, q) => { const e = dot(p, q) + p[3] * q[3] < 0 ? -1 : 1, o = p.map((v, k) => lerp(v, q[k] * e, P.tw)), l = Math.hypot(...o); return o.map(v => v / l); };
       rot[B.armL] = blend(rot[B.armL], qmul(qbasis(norm(sub(pos[B.armL], m.mid)), fwd), L.qa)); join(B.foreL);
       rot[B.foreL] = blend(rot[B.foreL], qmul(qbasis(norm(sub(m.mid, m.end)), fwd), L.qa)); join(B.handL); rot[B.handL] = rot[B.foreL];

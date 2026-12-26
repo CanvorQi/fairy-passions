@@ -11,14 +11,14 @@ const front = (x, y, off = 0) => [x, y, reach(skull, [x, y, 0], [0, 0, 1], 0, 0.
 
 // ---------- Pieces only townspeople wear ----------
 
-function trousers(m, color, { low = 0.1, off = 0.013, high = 1.03 } = {}) {
+export function trousers(m, color, { low = 0.1, off = 0.013, high = 1.03 } = {}) {
   const l = leg(1), r = leg(-1), f = p => Math.max(smin(Math.min(l(p), r(p)), Math.max(torso(p), 0.86 - p[1]), 0.03) - off, low - p[1], p[1] - high);
   m.solid(f, [-0.22, low - 0.02, -0.17], [0.22, high + 0.02, 0.15], 0.0085, {
     color, mat: MAT.CLOTH,
     w: p => { if (p[1] < 0.8) return W.leg(p[0] > 0 ? 1 : -1)(p); const h = smooth(0.84, 0.97, p[1]), t = smooth(-0.04, 0.04, p[0]); return [B.hips, h, B.thighL, (1 - h) * t, B.thighR, (1 - h) * (1 - t)]; },
   });
 }
-function apron(m, { main, trim }, { top = 1.27, low = 0.62, wide = 1.05, off = 0.024 } = {}) {
+export function apron(m, { main, trim }, { top = 1.27, low = 0.62, wide = 1.05, off = 0.024 } = {}) {
   m.sheet({
     nu: 22, thick: 0.004, ref: [0, 0.95, -0.1], vs: [0, 0.03, 0.0301, 0.12, 0.22, 0.32, 0.42, 0.52, 0.64, 0.76, 0.88, 0.96, 0.9601, 1], color: (u, v) => (v <= 0.03 || v > 0.96 ? trim : main), w: p => (p[1] > 0.98 ? W.torso(p) : [B.hips, 1]),
     f: (u, v) => { const y = lerp(top, low, v), a = (u * 2 - 1) * wide * lerp(0.62, 1, smooth(0.1, 0.45, v)), d = [sin(a), 0, cos(a)], hip = reach(torso, [0, 0.93, -0.004], d, 0, 0.3), body = reach(torso, [0, Math.max(0.93, y), -0.004], d, 0, 0.3), r = (y < 0.93 ? hip + (0.93 - y) * 0.13 : body) + off + 0.004 * cos(a * 9) * v; return [d[0] * r, y, d[2] * r - 0.004]; },
@@ -35,7 +35,7 @@ function glasses(m, color) {
   const z = front(0.034, 1.594, 0.013)[2]; tube(m, v => [[lerp(-0.0125, 0.0125, v), 1.597 + 0.004 * sin(v * PI), Math.max(z, 0.092)], [0, 1, 0], [0, 0, 1]], 0.0014, color, { nv: 6 });
 }
 // long: metres below the chin
-function beard(m, { hair, light, tip = light }, long = 0.03, { moustache = true, width = 0.014 } = {}) {
+export function beard(m, { hair, light, tip = light }, long = 0.03, { moustache = true, width = 0.014 } = {}) {
   for (const [row, up] of [[0, 9], [1, 0]]) for (let k = 0; k < 15 - row; k++) {
     const az = lerp(-92, 92, (k + row * 0.5) / 14), a = Math.abs(az), el = -56 + a * 0.33 + up * (1 - a / 120), r = sin((k + row * 9) * 7.7) * 0.5 + 0.5, p = scalp(az, el - 8, 0.012), drop = long * (1 - (a / 105) ** 1.6) * (0.8 + r * 0.4) + 0.012;
     m.lock([scalp(az, el + 10, 0.002), scalp(az, el, 0.009), p, [p[0] * 0.86, p[1] - drop * 0.5, p[2] + 0.004], [p[0] * 0.62, p[1] - drop, p[2] - 0.002 - long * 0.12]], { width: width * (0.9 + r * 0.3), thick: 0.5, root: r > 0.6 ? light : hair, tip, away: q => [0, q[1], 0], n: 12, w: rigid, sharp: 2.6 });
@@ -43,19 +43,19 @@ function beard(m, { hair, light, tip = light }, long = 0.03, { moustache = true,
   if (moustache) for (const s of [1, -1]) for (const [y, x, d] of [[1.5605, 0.03, 0.017], [1.558, 0.024, 0.02]]) m.lock([front(s * 0.0015, y, 0.003), front(s * 0.013, y - 0.002, 0.006), front(s * x, y - d, 0.004)], { width: 0.0062, thick: 0.55, root: light, tip: hair, away: () => CROWN, n: 9, w: rigid });
 }
 // Lathe-turned hat; rows of [radius, height]
-function hat(m, { main, band }, rows, { tilt = -0.12, at = [0, 0, -0.014], bandAt = [] } = {}) {
+export function hat(m, { main, band }, rows, { tilt = -0.12, at = [0, 0, -0.014], bandAt = [] } = {}) {
   const n = rows.length - 1;
   m.sheet({
     nu: 40, vs: rows.map((_, i) => i / n), closed: true, thick: 0.004, w: rigid, color: (u, v) => (bandAt.includes(Math.round(v * n)) ? band : main), ref: [0, 1.6, 0],
     f: (u, v) => { const [r, y] = rows[Math.round(v * n)], a = u * PI * 2, z = cos(a) * r * 1.12, h = y - 1.67; return [sin(a) * r + at[0], 1.67 + h * cos(tilt) - z * sin(tilt) * -1 + (r > 0.13 ? 0.006 * cos(a * 2) : 0), z * cos(tilt) + h * sin(tilt) + at[2]]; },
   });
 }
-const ball = (m, p, r, color) => m.solid(q => ellipsoid(q, p, r), p.map((v, k) => v - r[k] * 1.4), p.map((v, k) => v + r[k] * 1.4), Math.min(...r) * 0.24, { color, mat: MAT.HAIR, w: rigid });
-const skirtRig = (n, points, o) => { const r = new Rig(); if (n) r.skirt(n, points, o); return r; };
-const LONG = [[0.12, 0.98, 0.095], [0.18, 0.76, 0.16], [0.215, 0.5, 0.2], [0.245, 0.2, 0.235]];
+export const ball = (m, p, r, color) => m.solid(q => ellipsoid(q, p, r), p.map((v, k) => v - r[k] * 1.4), p.map((v, k) => v + r[k] * 1.4), Math.min(...r) * 0.24, { color, mat: MAT.HAIR, w: rigid });
+export const skirtRig = (n, points, o) => { const r = new Rig(); if (n) r.skirt(n, points, o); return r; };
+export const LONG = [[0.12, 0.98, 0.095], [0.18, 0.76, 0.16], [0.215, 0.5, 0.2], [0.245, 0.2, 0.235]];
 
-function begin(look, size = {}) { Object.assign(stature, { bust: 1, belly: 0, broad: 0, ...size }); const m = new Sculpt(); m.coarse = 1.4; addSkin(m, { skin: hex(look.skin) }); return m; }
-const end = m => { Object.assign(stature, { bust: 1, belly: 0, broad: 0 }); return m.finish(); };
+export function begin(look, size = {}) { Object.assign(stature, { bust: 1, belly: 0, broad: 0, ...size }); const m = new Sculpt(); m.coarse = 1.4; addSkin(m, { skin: hex(look.skin) }); return m; }
+export const end = m => { Object.assign(stature, { bust: 1, belly: 0, broad: 0 }); return m.finish(); };
 
 // ---------- The people ----------
 

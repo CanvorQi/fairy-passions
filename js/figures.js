@@ -10,9 +10,9 @@ import { placeWeapon } from './weapons.js';
 const LAYOUT = [3, 3, 2, 4, 4, 4];
 
 // Sculpts everything in `jobs` ([type, id]) on several threads. `done(ready, all)` reports progress, `store` names the cache
-export function sculptAll(r, jobs, store, done) {
+export function sculptAll(r, jobs, store, done = () => {}, most = 6) {
   return new Promise((resolve, reject) => {
-    const out = { cast: {}, folk: {}, weapon: {}, creature: {} }, queue = [...jobs], team = [], n = Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 4) - 1));
+    const out = { cast: {}, folk: {}, weapon: {}, creature: {}, land: {} }, queue = [...jobs], team = [], n = Math.min(most, Math.max(1, (navigator.hardwareConcurrency || 4) - 2));
     let ready = 0;
     const stop = () => team.forEach(w => w.terminate());
     for (let k = 0; k < n; k++) {
@@ -20,7 +20,7 @@ export function sculptAll(r, jobs, store, done) {
       team.push(w);
       w.onerror = e => { stop(); reject(new Error(e.message || 'a model could not be made')); };
       w.onmessage = ({ data: { type, id, data, index, rig } }) => {
-        out[type][id] = { mesh: r.mesh({ data, layout: LAYOUT, index }), rig };
+        out[type][id] = type === 'land' ? { h: data, ground: new Uint8Array(index.buffer) } : { mesh: r.mesh({ data, layout: LAYOUT, index }), rig };
         done(++ready, jobs.length);
         if (ready === jobs.length) { stop(); resolve(out); } else next();
       };
@@ -32,8 +32,8 @@ export function sculptAll(r, jobs, store, done) {
 export class Figure {
   constructor(r, id, made) {
     const { mesh, rig } = made.cast[id] || made.folk[id];
-    this.id = id; this.who = CAST[id] || FOLK[id]; this.mesh = mesh; this.weapon = made.weapon[this.who.weapon]?.mesh;
-    this.face = r.faces(faceTextures(this.who.look)); this.actor = new Actor(rig.chains, rig.count);
+    this.id = id; this.who = CAST[id] || FOLK[id]; this.mesh = mesh; this.weapon = made.weapon[this.who.model || this.who.weapon]?.mesh;
+    this.face = r.faces(faceTextures(this.who.look)); this.actor = new Actor(rig.chains, rig.count); if (this.who.weapon === 'Greatsword') this.actor.reach = -0.12; // both hands on the grip
     this.armed = false; this.grow = 1; this.glow = 0;
   }
   update(dt, s, armed, time) {

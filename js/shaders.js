@@ -36,15 +36,16 @@ export const SHADERS = {
 layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNor;
 uniform mat4 uView; out vec3 vP, vN;
 void main() { vP = aPos; vN = aNor; gl_Position = uView * vec4(aPos, 1.0); }`, HEAD + LIGHT + `
-in vec3 vP, vN; out vec4 o; uniform sampler2D uGround; uniform float uSize;
+in vec3 vP, vN; out vec4 o; uniform sampler2D uGround; uniform float uSize, uWhite; uniform vec2 uSquare;
 void main() {
   vec3 n = normalize(vN);
   vec2 uv = (vP.xz + uSize * 0.5 + 0.5) / (uSize + 1.0);
   float big = texture(uNoise, vP.xz * 0.013).r, fine = texture(uNoise, vP.xz * 0.11).g, tiny = texture(uNoise, vP.xz * 0.47).b;
   vec3 g = texture(uGround, uv + (vec2(fine, tiny) - 0.5) * 0.0035).rgb;
   g *= 0.86 + 0.18 * fine + 0.12 * tiny;
-  // The square of Weathervale: rings of cobbles around the fountain
-  vec2 sq = vP.xz - vec2(-36.0, 90.0); float ring = length(sq), soft = fwidth(ring) * 1.5 + 0.03;
+  float snow = uWhite * smoothstep(0.68, 0.82, g.b);
+  // The square of the town: rings of cobbles around its middle
+  vec2 sq = vP.xz - uSquare; float ring = length(sq), soft = fwidth(ring) * 1.5 + 0.03;
   if (ring < 12.6) {
     float row = floor(ring / 0.62), count = max(6.0, floor((row + 0.5) * 0.62 * 6.2832 / 0.95)), turn = (atan(sq.y, sq.x) / 6.2832 + 0.5) * count + row * 0.37, one = fract(sin(row * 41.3 + mod(floor(turn), count) * 17.7) * 4375.5);
     vec2 q = vec2(abs(fract(ring / 0.62) - 0.5) * 0.62, abs(fract(turn) - 0.5) * (row + 0.5) * 0.62 * 6.2832 / count);
@@ -57,7 +58,7 @@ void main() {
   float layer = texture(uNoise, vec2(side.x * 0.012, side.y * 0.085 + big * 0.25)).r, crack = texture(uNoise, side * vec2(0.09, 0.035)).g, grain = texture(uNoise, side * 0.31).b;
   vec3 rock = mix(vec3(0.47, 0.43, 0.42), vec3(0.74, 0.68, 0.6), smoothstep(0.35, 0.65, layer));
   rock = mix(rock, vec3(0.36, 0.35, 0.39), smoothstep(0.56, 0.68, crack) * 0.65) * (0.74 + 0.3 * grain + 0.24 * texture(uNoise, side * 1.4).b);
-  rock = mix(rock, vec3(0.42, 0.55, 0.3), smoothstep(0.55, 0.68, big + n.y * 0.25) * 0.55);
+  rock = mix(rock, mix(vec3(0.42, 0.55, 0.3), vec3(0.88, 0.92, 0.97), snow), mix(smoothstep(0.55, 0.68, big + n.y * 0.25) * 0.55, smoothstep(0.42, 0.78, big * 0.3 + layer * 0.35 + grain * 0.2 + n.y * 0.5) * 0.85, snow));
   float steep = 1.0 - smoothstep(0.62, 0.8, n.y + (fine - 0.5) * 0.25);
   vec3 bump = normalize(n + (vec3(crack, layer, grain) - 0.5) * vec3(0.9, 0.7, 0.9) * steep);
   vec3 c = lin(mix(g, rock, steep));
@@ -82,14 +83,14 @@ void main() {
   if (aCol.a > 2.5 && aCol.a < 3.5) { p.xz += aPos.y * vec2(0.16, 0.1) * sin(uTime * 1.9 + iA.x * 0.6 + iA.z * 0.4); vec2 d = p.xz - uPlayer.xz; p.xz += normalize(d + 0.001) * max(0.0, 0.6 - length(d)) * aPos.y * step(abs(p.y - uPlayer.y), 1.5); }
   vP = p; gl_Position = uView * vec4(p, 1.0);
 }`, HEAD + LIGHT + `
-in vec3 vP, vN, vC; in vec2 vUv; flat in float vK; in float vH; out vec4 o; uniform sampler2D uLeaf;
+in vec3 vP, vN, vC; in vec2 vUv; flat in float vK; in float vH; out vec4 o; uniform sampler2D uLeaf, uGround; uniform float uSize, uWhite;
 void main() {
   vec3 c = vC, n = normalize(vN); float leaf = step(0.5, vK) * step(vK, 1.5);
   if (leaf > 0.5) { vec4 t = texture(uLeaf, vUv); if (t.a < 0.42) discard; c *= t.rgb; }
 #ifdef DEPTH
   o = vec4(1);
 #else
-  else if (vK < 0.5) { float a = texture(uNoise, vP.xz * 0.21 + vP.y * 0.17).g, b = texture(uNoise, vP.xy * 0.6 + vP.z * 0.4).b; c *= 0.76 + a * 0.3 + b * 0.22; c = mix(c, vec3(0.42, 0.56, 0.3), smoothstep(0.55, 0.95, n.y + (a - 0.5) * 0.9) * 0.45); }
+  else if (vK < 0.5) { float a = texture(uNoise, vP.xz * 0.21 + vP.y * 0.17).g, b = texture(uNoise, vP.xy * 0.6 + vP.z * 0.4).b; c *= 0.76 + a * 0.3 + b * 0.22; vec3 g = texture(uGround, (vP.xz + uSize * 0.5 + 0.5) / (uSize + 1.0)).rgb; float w = uWhite * smoothstep(0.68, 0.82, g.b); c = mix(c, mix(vec3(0.42, 0.56, 0.3), vec3(0.9, 0.94, 0.99), w), smoothstep(0.55 - w * 0.2, 0.95 - w * 0.3, n.y + (a - 0.5) * 0.9) * (0.45 + 0.5 * w)); }
   else if (vK > 4.5) c *= 0.84 + 0.2 * texture(uNoise, vP.xz * 0.31 + vP.y * 0.23).g + 0.1 * texture(uNoise, vP.xy * 0.9 + vP.z * 0.7).b;
   c = lin(c);
   float d = dot(n, uSun), lit = leaf > 0.5 ? smoothstep(-0.35, 0.5, d) : smoothstep(0.0, 0.4, d);

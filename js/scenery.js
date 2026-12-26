@@ -3,6 +3,8 @@ import { add, clamp, cross, lerp, norm, rng, scale, smooth, sub } from './math.j
 import { HALF, N, SIZE, noise } from './world.js';
 import { drawTown, pieces, sailMesh, townMesh } from './town.js';
 import { MILL } from './places.js';
+import { coastMesh } from './coasttown.js';
+import { COAST_HOUSES } from './coast.js';
 
 const PROP = [3, 3, 2, 4], { sin, cos, PI } = Math;
 
@@ -172,8 +174,9 @@ export function wingMesh() {
 // ---------- Everything together ----------
 
 export const CHUNK = 48;
-export function buildScenery(r, world, tufts) {
-  const m = {}, pos = new Float32Array(N * N * 6), index = [];
+// `kin` is a finished scene of another land: what does not depend on the place is taken from there
+export function buildScenery(r, world, tufts, kin = null) {
+  const m = {}, isle = world.id === 'isle', pos = new Float32Array(N * N * 6), index = [];
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const h = (a, b) => world.h[clamp(b, 0, N - 1) * N + clamp(a, 0, N - 1)], n = norm([h(i - 1, j) - h(i + 1, j), 2, h(i, j - 1) - h(i, j + 1)]);
     pos.set([i - HALF, h(i, j), j - HALF, ...n], (j * N + i) * 6);
@@ -186,13 +189,14 @@ export function buildScenery(r, world, tufts) {
   }
   m.terrain = r.mesh({ data: pos, layout: [3, 3], index });
 
-  const tints = { oak: [[0.43, 0.63, 0.32], [0.6, 0.7, 0.35]], pine: [[0.22, 0.5, 0.36], [0.3, 0.57, 0.36]], blossom: [[1.0, 0.68, 0.76], [1.0, 0.8, 0.84]] };
-  m.trees = Object.keys(tints).map(kind => r.mesh({ data: tree(kind), layout: PROP, instances: world.trees.filter(t => t.kind === kind).flatMap(t => [t.x, t.y, t.z, t.scale, t.turn, ...tints[kind][0].map((c, k) => lerp(c, tints[kind][1][k], t.tint))]) }));
+  const tints = world.tints || { oak: [[0.43, 0.63, 0.32], [0.6, 0.7, 0.35]], pine: [[0.22, 0.5, 0.36], [0.3, 0.57, 0.36]], blossom: [[1.0, 0.68, 0.76], [1.0, 0.8, 0.84]] };
+  m.trees = Object.keys(tints).map(kind => r.mesh({ data: tree(kind === 'frost' ? 'pine' : kind), layout: PROP, instances: world.trees.filter(t => t.kind === kind).flatMap(t => [t.x, t.y, t.z, t.scale, t.turn, ...tints[kind][0].map((c, k) => lerp(c, tints[kind][1][k], t.tint))]) }));
   m.rocks = [0, 1, 2].map(k => r.mesh({ data: rock(k * 7 + 2), layout: PROP, instances: world.rocks.filter(o => o.kind === k).flatMap(o => [o.x, o.y, o.z, o.scale, o.turn, 1, 1, 1]) }));
   m.flowers = [0, 1, 2, 3].map(k => r.mesh({ data: flower(k), layout: PROP, instances: world.flowers.filter(o => o.kind === k).flatMap(o => [o.x, o.y, o.z, o.scale, o.turn, 1, 1, 1]) }));
   m.ruins = r.mesh({ data: ruins(world), layout: PROP, instances: [0, 0, 0, 1, 0, 1, 1, 1] });
-  m.crystals = r.mesh({ data: crystal(), layout: PROP, instances: [0, 0, 0, 1, 0, 1, 1, 1] });
-  m.town = r.mesh({ data: townMesh(world), layout: PROP, instances: [0, 0, 0, 1, 0, 1, 1, 1] });
+  m.crystals = kin?.crystals || r.mesh({ data: crystal(), layout: PROP, instances: [0, 0, 0, 1, 0, 1, 1, 1] });
+  m.town = r.mesh({ data: isle ? townMesh(world) : coastMesh(world), layout: PROP, instances: [0, 0, 0, 1, 0, 1, 1, 1] });
+  if (kin) { for (const k of ['pieces', 'wings', 'water', 'arcs', 'sprites', 'grass', 'noise', 'leaf']) m[k] = kin[k]; return m; }
   m.sails = r.mesh({ data: sailMesh(), layout: PROP, instances: [MILL.x + sin(MILL.turn) * 3.5, world.height(MILL.x, MILL.z) + MILL.h + 0.95, MILL.z + cos(MILL.turn) * 3.5, 1, MILL.turn, 1, 1, 1] });
   m.pieces = Object.fromEntries(Object.entries(pieces()).map(([k, data]) => [k, r.mesh({ data, layout: PROP, instances: [0, 0, 0, 1, 0, 1, 1, 1] })]));
   m.wings = r.mesh({ data: wingMesh(), layout: [3, 3, 2] });
@@ -227,7 +231,7 @@ export function drawMap(world) {
   c.putImageData(img, 0, 0);
   // Trees and paths as small marks
   c.lineWidth = 1;
-  for (const t of world.trees) { c.fillStyle = t.kind === 'blossom' ? '#e79bb0' : t.kind === 'pine' ? '#3f7a58' : '#5f9444'; c.beginPath(); c.arc(t.x + HALF, t.z + HALF, 1.5 * t.scale, 0, 7); c.fill(); }
-  drawTown(c, HALF);
+  for (const t of world.trees) { c.fillStyle = t.kind === 'blossom' ? '#e79bb0' : t.kind === 'pine' ? '#3f7a58' : t.kind === 'frost' ? '#8fb3bd' : world.white ? '#c98436' : '#5f9444'; c.beginPath(); c.arc(t.x + HALF, t.z + HALF, 1.5 * t.scale, 0, 7); c.fill(); }
+  if (world.id === 'isle') drawTown(c, HALF); else drawTown(c, HALF, COAST_HOUSES);
   return canvas;
 }

@@ -1,6 +1,6 @@
 // Hair and clothes every character can wear: each function adds one piece to a Sculpt.
 // `rig` holds the springy bones a character has; colours are [r, g, b].
-import { add, clamp, lerp, scale, smooth, sub } from './math.js';
+import { add, clamp, lerp, norm, scale, smooth, sub } from './math.js';
 import { MAT, cone, ellipsoid, reach, smin } from './sculpt.js';
 import { B, BONES, HEAD, W, arm, armDir, leg, shoulder, skull, torso } from './body.js';
 
@@ -33,6 +33,21 @@ export class Rig {
   skirt(n = 10, points = [[0.12, 0.98, 0.095], [0.185, 0.85, 0.16], [0.235, 0.69, 0.215]], o = { stiff: 3.2, drag: 0.3, gravity: 0.7 }) {
     this.ring = n; this.falls = points.map(p => p[1]);
     for (let k = 0; k < n; k++) { const a = k / n * PI * 2, x = sin(a), z = cos(a); this.chain(`skirt${k}`, 'hips', points.map(p => [x * p[0], p[1], z * p[2]]), o); }
+  }
+
+  // A cloak on the shoulders; points are [across, height, back]
+  cape(points = [[0.135, 1.36, 0.1], [0.19, 1.16, 0.16], [0.215, 0.95, 0.2], [0.225, 0.72, 0.225]], o = { stiff: 1.0, drag: 0.2, gravity: 0.9, hair: true }, n = 4) {
+    this.folds = n;
+    for (let k = 0; k < n; k++) { const a = lerp(-1.15, 1.15, k / (n - 1)), x = sin(a), z = -cos(a); this.chain(`cape${k}`, 'chest', points.map(p => [x * p[0], p[1], z * p[2] - 0.025]), o); }
+  }
+  capeWeights() {
+    const n = this.folds, top = this.by.cape0.points[0][1];
+    return p => {
+      const h = smooth(top - 0.06, top + 0.02, p[1]), a = Math.atan2(p[0], -(p[2] + 0.03)), x = clamp((a + 1.15) / 2.3 * (n - 1), 0, n - 1.001), i = Math.floor(x), t = x - i;
+      if (h > 0.99) return [B.chest, 1];
+      const [near, far, share] = t > 0.5 ? [i + 1, i, t] : [i, i + 1, 1 - t], A = this.along(`cape${near}`, p[1], (1 - h) * share);
+      return h > 0 ? [B.chest, h, A[0], 1 - h] : [...A, ...this.along(`cape${far}`, p[1], (1 - h) * (1 - share))];
+    };
   }
 
   backWeights() {
@@ -133,6 +148,18 @@ export function sideLocks(m, { hair, light, tip }, low = 1.49, width = 0.017) {
     m.lock([scalp(s * 66, 54, 0.013), scalp(s * 88, 28, 0.017), scalp(s * 92, -4, 0.015), [s * 0.098, lerp(1.56, low, 0.7), 0.018], [s * 0.09, low - 0.02, 0.03]], { width, thick: 0.46, root: light, tip, away: side, n: 18, w: rigid, sharp: 2.8 });
   }
 }
+// Hair gathered at `knot` that follows the named chain down to the height `end`
+export function tail(m, rig, name, { hair, light, tip }, knot, { count = 20, fat = 0.06, end = 1.1, ragged = 0.15, wave = 0.012, width = 0.022, lift = 0.02 } = {}) {
+  const pts = rig.by[name].points, top = pts[0][1], out = norm(sub(knot, CROWN));
+  const line = y => { for (let i = 0; i < pts.length - 1; i++) if (y > pts[i + 1][1]) return [0, 1, 2].map(k => lerp(pts[i][k], pts[i + 1][k], clamp((pts[i][1] - y) / (pts[i][1] - pts[i + 1][1])))); return pts.at(-1); };
+  const w = p => { const h = smooth(top - 0.07, top - 0.005, p[1]); return h > 0.99 ? [B.head, 1] : [B.head, h, ...rig.along(name, p[1], 1 - h)]; };
+  for (let k = 0; k < count; k++) {
+    const a = k * 2.4, r = Math.sqrt((k + 0.5) / count), x = sin(a) * r, z = cos(a) * r, low = end + ragged * ((k * 0.618) % 1), s = sin(k * 1.7) * wave;
+    const at = (v, full, q) => { const y = lerp(top - 0.02, low, v), c = line(y); return [c[0] + x * fat * full + s * q, y, c[2] + z * fat * 0.85 * full]; };
+    m.lock([add(knot, [x * 0.01, z * 0.01, 0]), add(add(knot, out, lift), [x * fat * 0.4, z * 0.02 + 0.006, z * fat * 0.4]), at(0.12, 0.85, 0), at(0.36, 1, 1), at(0.6, 0.95, -1), at(0.82, 0.7, 1.5), at(1, 0.35, -0.5)],
+      { width: width * (0.9 + 0.2 * ((k * 0.37) % 1)), thick: 0.5, root: k % 4 ? hair : light, tip, away: p => { const c = line(p[1]); return [c[0], Math.min(p[1], top), c[2] + 1e-4]; }, n: 22, w, sharp: 3 });
+  }
+}
 // Three strands wound around any path; at(v, up, out) gives a point beside it
 export function braid(m, { hair, light }, at, { turns = 7.5, wide = 4.6, fat = 4.4, deep = 0.0035, round = 0.0075, w = rigid, nv = 90, taper = () => 1 }) {
   for (const strand of [0, 1, 2]) m.sheet({
@@ -172,6 +199,23 @@ export function bodice(m, { main, trim, inner }, edge, { panel = 0.045, seam = 0
 export const chest = (x, y, off = 0) => [x, y, reach(torso, [x, y, 0], [0, 0, 1], 0, 0.2) + off];
 export function buttons(m, color, n = 4, y0 = 1.1, step = 0.052) {
   for (let k = 0; k < n; k++) { const y = y0 + k * step, z = reach(torso, [0, y, 0], [0, 0, 1], 0.011, 0.2); m.solid(p => ellipsoid(p, [0, y, z], [0.0062, 0.0062, 0.004]), [-0.01, y - 0.01, z - 0.008], [0.01, y + 0.01, z + 0.008], 0.0024, { color, mat: MAT.METAL, w: W.torso }); }
+}
+// Distance from the axis of the trunk to its surface at height y, in direction d
+export const around = (y, d) => reach(torso, [0, y, -0.004], d, 0, 0.3);
+// Tufts along a ring; at(u, r) gives [point, direction], r is a random number from 0 to 1
+export function fur(m, at, { color, tip, count = 70, long = 0.035, width = 0.0145, w }) {
+  for (let k = 0; k < count; k++) { const r = (k * 0.618) % 1, [p, o] = at(k / count, r), l = long * (0.8 + 0.4 * ((k * 0.37) % 1)); m.lock([p, add(p, o, l * 0.55), add(add(p, o, l), [0, -0.009, 0])], { width, thick: 0.75, root: color, tip, away: () => sub(p, o), n: 6, blunt: 0.75, sharp: 2.6, mat: MAT.CLOTH, w }); }
+}
+// Cloak hanging from both shoulders; needs rig.cape()
+export function cape(m, rig, { main, trim, lining }, { low = 0.72, dip = 0.05, wide = [2.1, 1.42], reach: [rx, rz] = [0.235, 0.24] } = {}) {
+  m.sheet({
+    us: [0, 0.03, 0.0301, 0.1, 0.18, 0.26, 0.34, 0.42, 0.5, 0.58, 0.66, 0.74, 0.82, 0.9, 0.9699, 0.97, 1], vs: [0, 0.06, 0.12, 0.2, 0.28, 0.36, 0.44, 0.52, 0.6, 0.68, 0.76, 0.84, 0.92, 0.96, 0.9601, 1], thick: 0.005, lining, ref: [0, 1.1, 0.1], w: rig.capeWeights(),
+    color: (u, v) => (u <= 0.03 || u >= 0.97 || v > 0.96 ? trim : main),
+    f: (u, v) => {
+      const a = lerp(-1, 1, u) * lerp(wide[0], wide[1], smooth(0, 0.35, v)), y = lerp(1.437, low + dip * Math.abs(u * 2 - 1), v), x = sin(a), z = -cos(a), top = smooth(0.13, 0, v), fold = 1 + 0.06 * smooth(0.2, 1, v) * cos(u * PI * 12);
+      return [x * lerp(lerp(0.18, rx, v), 0.078, top) * fold, y, z * lerp(lerp(0.135, rz, v), 0.072, top) * fold - 0.025];
+    },
+  });
 }
 // Standing collar, open at the throat by `gap` radians on each side
 export function collar(m, { main, trim, inner }, { gap = 0.42, top = 1.458, flare = 0.007 } = {}) {
