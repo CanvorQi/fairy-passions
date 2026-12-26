@@ -1,0 +1,16 @@
+{
+  "name": "Fairy Passions",
+  "short_name": "Fairy Passions",
+  "description": "An open-world adventure with fairy magic.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "background_color": "#0c2a2c",
+  "theme_color": "#0c2a2c",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

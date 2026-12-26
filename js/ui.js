@@ -1,0 +1,146 @@
+// Menus, map and the heads-up display, as ordinary page elements over the 3D view.
+import { HALF, N, SIZE } from './world.js';
+import { clock } from './daylight.js';
+import { CAST, COLORS, IDS } from './cast.js';
+import { needed } from './combat.js';
+
+const $ = (s, root = document) => root.querySelector(s);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const svg = d => `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
+const ICONS = {
+  back: 'M5 12h14M5 12l6-6M5 12l6 6', character: 'M12 3a4 4 0 0 1 4 4c0 3-2 5-4 5s-4-2-4-5a4 4 0 0 1 4-4zM4 21c1-5 4-7 8-7s7 2 8 7', map: 'M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14',
+  settings: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4', title: 'M10 4H5v16h5M13 12h8M17 8l4 4-4 4',
+};
+// Skill, then burst
+const TALENTS = {
+  liora: ['M4 18c9 3 16-2 15-8-1-5-9-6-11-1-1 4 4 6 7 3M7 5l4-3 1 5', 'M4 4h16M6 8h13M8 12h9M9 16h5M11 20h3'],
+  seraphine: ['M4 20L16 8M13 4l7 0 0 7zM5 11c-2 3 0 5 0 8M10 5c-2 2-2 3-1 5', 'M12 21V9M12 10C10 5 6 4 2 4c0 7 4 10 10 11M12 10c2-5 6-6 10-6 0 7-4 10-10 11'],
+  maren: ['M9 18a3 2.4 0 1 1-6 0 3 2.4 0 0 1 6 0zV5l10-2v12M19 15a3 2.4 0 1 1-6 0 3 2.4 0 0 1 6 0z', 'M2 7c3-4 5-4 7 0s5 4 7 0 4-4 6 0M2 13c3-4 5-4 7 0s5 4 7 0 4-4 6 0M2 19c3-4 5-4 7 0s5 4 7 0 4-4 6 0'],
+  fenna: ['M4 20c2-8 6-12 16-16M8 13l-5-2M11 9L9 4M14 7l5 4M9 12l4 5', 'M6 3v13M3 13l3 4 3-4M12 6v14M9 17l3 4 3-4M18 3v13M15 13l3 4 3-4'],
+};
+const CONTROLS = [['Move', 'W A S D'], ['Look', 'Mouse'], ['Attack', 'Left button'], ['Heavy attack, aim the bow', 'Hold left button'], ['Skill', 'E'], ['Burst', 'Q'], ['Dodge, hold to sprint', 'Shift or right button'], ['Change character', '1 2 3 4'], ['Jump, glide, leap', 'Space'], ['Plunge', 'Attack in the air'], ['Walk slowly', 'Ctrl or Z'], ['Let go, fold wings', 'X'], ['Interact, talk', 'F'], ['Characters', 'C'], ['Map', 'M'], ['Menu', 'Esc'], ['Music on or off', 'B'], ['All sound on or off', 'N']];
+const HINTS = {
+  ground: [['Space', 'Jump'], ['Shift', 'Dodge'], ['C', 'Characters'], ['M', 'Map']], fight: [['Left button', 'Attack'], ['Hold', 'Heavy attack'], ['Shift', 'Dodge']], bow: [['Left button', 'Shoot'], ['Hold', 'Aim'], ['Shift', 'Dodge']],
+  air: [['Space', 'Glide'], ['Left button', 'Plunge']], glide: [['Space', 'Fold wings']], climb: [['Space', 'Leap'], ['X', 'Let go']], swim: [['Shift', 'Swim faster']],
+};
+
+export class Ui {
+  constructor() {
+    this.hint = this.where = this.crew = this.shown = ''; this.zoom = 1.15; this.faces = {};
+    this.mini = $('#minimap').getContext('2d');
+    for (let i = 0; i < 12; i++) $('#pips').append(el('i'));
+    for (const [what, keys] of CONTROLS) $('#controls').append(el('div', {}, el('dt', { textContent: what }), el('dd', { textContent: keys })));
+  }
+
+  screen(name) { document.body.dataset.screen = name; document.activeElement?.blur?.(); }
+  // Moves the focus between the buttons of the open screen, for keyboard and gamepad
+  focus(name, d) {
+    const all = [...document.querySelectorAll(`#${name} button:not(:disabled)`)].filter(b => b.offsetParent), i = all.indexOf(document.activeElement);
+    all[i < 0 ? 0 : (i + d + all.length) % all.length]?.focus();
+  }
+
+  list(where, items) { $(where).replaceChildren(...items.map(({ label, icon, act }) => { const b = el('button', { onclick: act }); if (icon) b.innerHTML = svg(ICONS[icon]); b.append(label); return b; })); }
+  ask(title, text, items) { $('#confirm h2').textContent = title; $('#confirm p').textContent = text; this.list('#confirm nav', items); this.screen('confirm'); }
+  settings(rows) {
+    $('#settings-rows').replaceChildren(...rows.map(r => {
+      const out = el('output', { textContent: r.value() }), step = d => () => { r.adj(d); setTimeout(() => { out.textContent = r.value(); }, 60); };
+      return el('div', { className: 'row' }, el('span', { textContent: r.label }), el('div', {}, el('button', { textContent: '\u2039', ariaLabel: r.label + ': less', onclick: step(-1) }), out, el('button', { textContent: '\u203a', ariaLabel: r.label + ': more', onclick: step(1) })));
+    }));
+  }
+
+  // combat supplies level and health; pick(id, tab) shows another page
+  character(id, tab, combat, pick) {
+    const who = CAST[id], member = combat.party.find(m => m.id === id), tabs = ['Attributes', 'Talents', 'Weapon', 'Story'];
+    $('#character-cast').replaceChildren(...IDS.map(i => { const b = el('button', { ariaLabel: CAST[i].name, title: CAST[i].name, onclick: () => pick(i, tab) }, this.portrait(i)); b.setAttribute('aria-pressed', i === id); return b; }));
+    $('#character-tabs').replaceChildren(...tabs.map((t, i) => { const b = el('button', { textContent: t, onclick: () => pick(id, i) }); b.setAttribute('aria-pressed', i === tab); return b; }));
+    const p = t => el('p', { textContent: t }), rows = o => el('dl', {}, ...Object.entries(o).map(([k, v]) => el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: v })))), head = [el('h2', { textContent: who.name }), el('p', { className: 'sub', textContent: who.title })];
+    const next = combat.level < 20 ? `${combat.xp} / ${needed(combat.level)}` : 'Highest level';
+    $('#character-info').replaceChildren(...[
+      [...head, ...(member ? [] : [p(`Not in your party yet. She was last seen at ${who.meet.place}.`)]), rows({ Level: combat.level, Experience: next, Element: who.element, Weapon: who.weapon, Health: member ? `${Math.ceil(member.hp)} / ${member.max}` : combat.maxHp(id), Attack: Math.round(combat.attackOf(id)), Defence: Math.round(who.defence * combat.grow()) })],
+      [...head, el('h3', { textContent: who.skill.name }), p(who.skill.text), rows({ Key: 'E', Cooldown: `${who.skill.cooldown} s` }), el('h3', { textContent: who.burst.name }), p(who.burst.text), rows({ Key: 'Q', Cooldown: `${who.burst.cooldown} s`, Energy: who.energy })],
+      [el('h2', { textContent: who.arms.name }), el('p', { className: 'sub', textContent: who.weapon }), p(who.arms.text)],
+      [...head, ...who.story.map(p)],
+    ][tab]);
+  }
+
+  // ---------- Portraits ----------
+
+  keepPortrait(id, source) { const c = el('canvas', { width: 144, height: 144 }), n = Math.min(source.width, source.height); c.getContext('2d').drawImage(source, (source.width - n) / 2, (source.height - n) / 2, n, n, 0, 0, 144, 144); this.faces[id] = c; }
+  portrait(id) { const c = el('canvas', { width: 144, height: 144 }); c.getContext('2d').drawImage(this.faces[id], 0, 0); return c; }
+  menuPortrait(id) { const c = $('#menu-portrait').getContext('2d'); c.clearRect(0, 0, 144, 144); c.drawImage(this.faces[id], 0, 0); }
+
+  // ---------- Map ----------
+
+  setMap(canvas) { this.map = canvas; const big = $('#map-canvas'); big.width = big.height = N * 2; const c = big.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(canvas, 0, 0, N * 2, N * 2); }
+  openMap({ player, found, stones, lights, open, travel, friends, camps }) {
+    const at = (e, x, z) => { e.style.left = (x + HALF) / SIZE * 100 + '%'; e.style.top = (z + HALF) / SIZE * 100 + '%'; return e; }, marks = [];
+    for (const [name, x, z] of [['Vesper Ruins', -84, 58], ['Mirror Lake', 60, 36], ['The Lone Needle', 100, -66], ['Windrest Heights', -30, -92], ['Lighthouse Meadow', 6, 112]]) marks.push(at(el('span', { className: 'area', textContent: name }), x, z));
+    for (const l of lights) if (!found.includes(l.id)) marks.push(at(el('i', { className: 'light' }), l.x, l.z));
+    for (const c of camps) if (c.wait <= 0) marks.push(at(el('span', { className: 'camp', title: `Enemies, level ${c.level}`, textContent: c.level }), c.x, c.z));
+    for (const f of friends) { const m = at(el('i', { className: 'friend', title: f.name }), f.x, f.z); m.style.background = COLORS[f.element]; marks.push(m); }
+    for (const w of stones) { const on = open.includes(w.id), b = at(el('button', { className: 'stone' + (on ? ' on' : ''), title: w.name, textContent: w.name, onclick: () => on && travel(w) }), w.x, w.z); marks.push(b); }
+    const me = at(el('i', { className: 'me' }), player.x, player.z);
+    me.style.rotate = Math.PI - player.yaw + 'rad'; marks.push(me);
+    $('#marks').replaceChildren(...marks);
+    $('#map-info').textContent = `${found.length} of ${lights.length} lights found. Red marks are enemies with their level${friends.length ? ', coloured circles are people who may join you' : ''}.`;
+    $('#map-list').replaceChildren(...stones.map(w => { const on = open.includes(w.id); return el('button', { disabled: !on, onclick: () => travel(w) }, w.name, el('small', { textContent: on ? 'Travel here' : 'Touch this waystone first' })); }));
+  }
+
+  // ---------- Talking ----------
+
+  talk(who, line) { $('#talk strong').textContent = who.name; $('#talk small').textContent = who.title; $('#talk p').textContent = line; }
+
+  // ---------- While playing ----------
+
+  // Party list and skill buttons; act('Digit1'), act('KeyE') when they are tapped
+  crewList(combat, act) {
+    this.parts = combat.party.map((m, i) => {
+      const face = el('span', { className: 'face' }, this.portrait(m.id)), bar = el('i'), b = el('button', { onclick: () => act('Digit' + (i + 1)), ariaLabel: CAST[m.id].name }, el('span', {}, el('strong', { textContent: CAST[m.id].name }), el('span', { className: 'bar' }, bar)), face, el('kbd', { textContent: i + 1 }));
+      face.style.setProperty('--tone', COLORS[CAST[m.id].element]); return { b, face, bar };
+    });
+    $('#party').replaceChildren(...this.parts.map(p => p.b));
+    this.talents = ['KeyE', 'KeyQ'].map(k => { const b = el('button', { onclick: () => act(k) }); b.append(el('b'), el('kbd', { textContent: k[3] })); return b; });
+    $('#skills').replaceChildren(...this.talents); this.shown = '';
+  }
+  fight(combat, act) {
+    const crew = combat.party.map(m => m.id).join(), me = combat.me, who = combat.who, set = (e, t) => { if (e.textContent !== t) e.textContent = t; };
+    if (crew !== this.crew) { this.crew = crew; this.crewList(combat, act); }
+    combat.party.forEach((m, i) => { const { b, face, bar } = this.parts[i], full = m.energy >= CAST[m.id].energy; b.className = (i === combat.active ? 'on' : '') + (m.hp <= 0 ? ' down' : '') + (full ? ' full' : ''); bar.style.width = m.hp / m.max * 100 + '%'; face.style.setProperty('--fill', Math.round(m.energy / CAST[m.id].energy * 100)); });
+    if (this.shown !== me.id) { this.shown = me.id; this.talents.forEach((b, i) => { $('svg', b)?.remove(); b.insertAdjacentHTML('afterbegin', svg(TALENTS[me.id][i])); b.style.setProperty('--tone', COLORS[who.element]); b.ariaLabel = [who.skill, who.burst][i].name; }); }
+    this.talents.forEach((b, i) => { const wait = i ? me.burst : me.skill, fill = i ? me.energy / who.energy * 100 : 100; b.classList.toggle('ready', wait <= 0 && fill >= 100); b.style.setProperty('--fill', Math.round(fill)); set($('b', b), wait > 0 ? wait < 3 ? wait.toFixed(1) : String(Math.ceil(wait)) : ''); });
+    const life = $('#life'), share = me.hp / me.max; $('i', life).style.width = share * 100 + '%'; life.classList.toggle('low', share < 0.3); $('#play').classList.toggle('hurt', share < 0.3 && me.hp > 0);
+    set($('span', life), `${Math.ceil(me.hp)} / ${me.max}`); set($('b', life), `Lv. ${combat.level}`);
+    const cross = $('#cross'); cross.hidden = combat.aim <= 0; cross.style.setProperty('--fill', Math.round(combat.aim * 100)); cross.classList.toggle('full', combat.aim >= 1);
+  }
+
+  hud(s) {
+    const { player: p, hour, region, found, stones, lights, combat } = s, set = (e, t) => { if (e.textContent !== t) e.textContent = t; };
+    set($('#place strong'), region); set($('#place span'), clock(hour));
+    const st = $('#stamina'), low = p.stamina < 25;
+    st.classList.toggle('on', p.stamina < 99.5); st.classList.toggle('low', low || p.tired);
+    if (s.screenAt) st.style.transform = `translate(${s.screenAt[1]}px, ${-s.screenAt[0]}px)`; // the ring is turned by -90 degrees
+    $('#stamina-arc').style.strokeDashoffset = 100 - p.stamina;
+    const hint = p.mode !== 'ground' || combat.danger <= 0 ? p.mode : combat.who.weapon === 'Bow' ? 'bow' : 'fight';
+    if (this.hint !== hint) { this.hint = hint; $('#hints').replaceChildren(...HINTS[hint].map(([k, t]) => el('span', {}, el('kbd', { textContent: k }), t))); }
+    if (this.count !== found.length) { this.count = found.length; [...$('#pips').children].forEach((e, i) => e.classList.toggle('on', i < found.length)); }
+    set($('#quest p'), s.goal);
+    const pr = $('#prompt'); pr.hidden = !s.prompt; if (s.prompt) set($('span', pr), s.prompt);
+    this.fight(combat, s.act);
+
+    const c = this.mini, W = 300, k = 2.1 * this.zoom, X = v => W / 2 + (v - p.x) * k, Z = v => W / 2 + (v - p.z) * k;
+    c.fillStyle = '#3a7a8e'; c.fillRect(0, 0, W, W);
+    c.imageSmoothingEnabled = true; c.drawImage(this.map, X(-HALF), Z(-HALF), N * k, N * k);
+    for (const w of stones) { c.save(); c.translate(X(w.x), Z(w.z)); c.rotate(Math.PI / 4); c.fillStyle = s.open.includes(w.id) ? '#7ff0c6' : '#7b8a88'; c.strokeStyle = '#f7f0e0'; c.lineWidth = 3; c.fillRect(-8, -8, 16, 16); c.strokeRect(-8, -8, 16, 16); c.restore(); }
+    // Things out of range are shown on the rim
+    const dot = (x, z, r, fill, stroke, rim = true) => { x = X(x) - W / 2; z = Z(z) - W / 2; const d = Math.hypot(x, z), q = Math.min(1, 132 / d); if (q < 1 && !rim) return; c.globalAlpha = q < 1 ? 0.7 : 1; c.fillStyle = fill; c.strokeStyle = stroke; c.lineWidth = 2; c.beginPath(); c.arc(x * q + W / 2, z * q + W / 2, q < 1 ? r * 0.6 : r, 0, 7); c.fill(); c.stroke(); c.globalAlpha = 1; };
+    for (const l of lights) if (!found.includes(l.id)) dot(l.x, l.z, 7, '#eafff6', '#1b7a62');
+    for (const e of combat.enemies) if (e.state !== 'dead') dot(e.x, e.z, e.kind === 'cairn' ? 9 : 6, '#e5483a', '#5a120c', false);
+    for (const f of s.friends) dot(f.x, f.z, 9, COLORS[f.element], '#ffffff');
+    // Direction of view
+    c.save(); c.translate(W / 2, W / 2); c.rotate(-s.view); const g = c.createRadialGradient(0, 0, 0, 0, 0, 90); g.addColorStop(0, 'rgba(255,255,255,.5)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, 90, Math.PI / 2 - 0.5, Math.PI / 2 + 0.5); c.fill(); c.restore();
+    $('#needle').style.transform = `rotate(${Math.PI - p.yaw}rad)`;
+  }
+
+  banner(small, big, low = false) { const b = $('#banner'); b.classList.toggle('low', low); $('small', b).textContent = small; $('strong', b).textContent = big; b.classList.add('on'); clearTimeout(this.timer); this.timer = setTimeout(() => b.classList.remove('on'), 3400); }
+  toast(text) { const p = el('p', { textContent: text }); $('#toasts').append(p); while ($('#toasts').children.length > 3) $('#toasts').firstChild.remove(); setTimeout(() => p.remove(), 4300); }
+}

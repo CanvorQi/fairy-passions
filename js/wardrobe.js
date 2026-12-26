@@ -1,0 +1,252 @@
+// Hair and clothes every character can wear: each function adds one piece to a Sculpt.
+// `rig` holds the springy bones a character has; colours are [r, g, b].
+import { add, clamp, lerp, scale, smooth, sub } from './math.js';
+import { MAT, cone, ellipsoid, reach, smin } from './sculpt.js';
+import { B, BONES, HEAD, W, arm, armDir, leg, shoulder, skull, torso } from './body.js';
+
+const { sin, cos, PI } = Math;
+
+// ---------- Springy bones ----------
+
+export class Rig {
+  constructor() { this.chains = []; this.by = {}; this.count = BONES.length; }
+  // Every chain segment is one bone; the last point is only a tip
+  chain(name, parent, points, o) {
+    const c = { name, parent, points, ...o, first: this.count };
+    this.count += points.length - 1; this.chains.push(c); this.by[name] = c;
+    return c;
+  }
+  // Weights along one chain, by height
+  along(name, y, share = 1) {
+    const c = this.by[name], p = c.points, n = p.length - 1, mid = i => (p[i][1] + p[i + 1][1]) / 2;
+    for (let i = 0; i < n - 1; i++) if (y > mid(i + 1)) { const t = clamp((mid(i) - y) / (mid(i) - mid(i + 1))); return [c.first + i, share * (1 - t), c.first + i + 1, share * t]; }
+    return [c.first + n - 1, share];
+  }
+
+  backHair() {
+    for (let k = 0; k < 3; k++) {
+      const x = (k - 1) * 0.062;
+      this.chain(`back${k}`, 'head', [[x, 1.53, -0.105], [x * 1.15, 1.41, -0.125], [x * 1.25, 1.28, -0.14], [x * 1.3, 1.15, -0.15], [x * 1.3, 1.01, -0.155]], { stiff: 0.9, drag: 0.16, gravity: 0.9, hair: true, limit: 0.3 });
+    }
+  }
+  frontHair() { for (const s of [1, -1]) this.chain(`front${s}`, 'head', [[s * 0.084, 1.58, 0.045], [s * 0.093, 1.48, 0.062], [s * 0.098, 1.38, 0.09], [s * 0.095, 1.26, 0.118]], { stiff: 1.6, drag: 0.2, gravity: 0.7, hair: true }); }
+  skirt(n = 10, points = [[0.12, 0.98, 0.095], [0.185, 0.85, 0.16], [0.235, 0.69, 0.215]], o = { stiff: 3.2, drag: 0.3, gravity: 0.7 }) {
+    this.ring = n; this.falls = points.map(p => p[1]);
+    for (let k = 0; k < n; k++) { const a = k / n * PI * 2, x = sin(a), z = cos(a); this.chain(`skirt${k}`, 'hips', points.map(p => [x * p[0], p[1], z * p[2]]), o); }
+  }
+
+  backWeights() {
+    return p => {
+      const h = smooth(1.46, 1.56, p[1]), k = clamp(p[0] / 0.075 + 1, 0, 1.999), a = Math.floor(k), t = k - a;
+      if (h > 0.999) return [B.head, 1];
+      const near = this.along(`back${t > 0.5 ? a + 1 : a}`, p[1], (1 - h) * Math.max(t, 1 - t)), far = this.along(`back${t > 0.5 ? a : a + 1}`, p[1], (1 - h) * Math.min(t, 1 - t));
+      return h > 0 ? [B.head, h, near[0], 1 - h] : [...near, ...far];
+    };
+  }
+  frontWeights(s) { return p => { const h = smooth(1.52, 1.6, p[1]); return [B.head, h, ...this.along(`front${s}`, p[1], 1 - h)]; }; }
+  // u runs around the waist
+  skirtWeights(u, y) {
+    const n = this.ring, x = ((u % 1) + 1) % 1 * n, a = Math.floor(x) % n, b = (a + 1) % n, t = x - Math.floor(x), hip = smooth(0.93, 1.0, y), at = k => this.by[`skirt${k}`].first;
+    if (hip > 0) return [B.hips, hip, at(a), (1 - hip) * (1 - t), at(b), (1 - hip) * t];
+    let i = 0, low = 1 - smooth(0.76, 0.88, y);
+    if (this.falls.length > 3) { // long skirts have more joints
+      const f = this.falls, m = k => (f[k] + f[k + 1]) / 2; low = 0; i = f.length - 2;
+      for (let k = 0; k < f.length - 2; k++) if (y > m(k + 1)) { i = k; low = clamp((m(k) - y) / (m(k) - m(k + 1))); break; }
+    }
+    const j = Math.min(i + 1, this.falls.length - 2);
+    return [at(a) + i, (1 - t) * (1 - low), at(b) + i, t * (1 - low), at(a) + j, (1 - t) * low, at(b) + j, t * low];
+  }
+  // Hangs from the hips on a named chain
+  hung(name) { return p => { const h = smooth(0.95, 1.0, p[1]); return [B.hips, h, ...this.along(name, p[1], 1 - h)]; }; }
+}
+
+// ---------- Hair ----------
+
+const dir = (az, el) => { const a = az * PI / 180, e = el * PI / 180; return [sin(a) * cos(e), sin(e), cos(a) * cos(e)]; };
+export const CROWN = add(HEAD, [0, 0.012, -0.012]);
+// A point on the scalp: degrees around the head from the front, degrees up, metres out
+export const scalp = (az, el, off = 0.012) => { const d = dir(az, el); return add(CROWN, d, reach(skull, CROWN, d, 0, 0.16) + off); };
+export const rigid = W.bone('head');
+const away = () => CROWN;
+const side = p => [0, Math.min(p[1], CROWN[1]), 0];
+
+export function cap(m, { hair, deep }) {
+  const hairline = az => { const a = Math.abs(az); return a < 62 ? lerp(38, 26, (a / 62) ** 2) : a < 100 ? lerp(26, -22, smooth(62, 100, a)) : lerp(-22, -42, smooth(100, 150, a)); };
+  m.sheet({
+    nu: 56, nv: 18, closed: true, mat: MAT.HAIR, w: rigid, ref: CROWN, round: 0.4,
+    f: (u, v) => { const az = u * 360 - 180; return scalp(az, lerp(89.5, hairline(az), v), 0.0125 * (1 - v ** 6 * 0.9)); },
+    color: (u, v) => (v < 0.5 ? hair : deep),
+  });
+}
+// Rounded volume under long hair
+export function volume(m, rig, { hair, deep }, low = 1.05) {
+  m.sheet({
+    nu: 22, nv: 22, mat: MAT.HAIR, ref: [0, 1.35, 0.1], thick: 0.02, color: (u, v) => deep.map((c, k) => lerp(c, hair[k], v)),
+    f: (u, v) => {
+      const a = lerp(-1, 1, u), y = lerp(1.68, low, v), fall = smooth(1.66, 1.46, y), wide = lerp(0.068, 0.09, smooth(1.62, 1.4, y)) * (1 - smooth(1.25, 1.0, y) * 0.45);
+      return [sin(a * 1.45) * wide, y + Math.abs(a) * 0.05 * v, lerp(-0.05, -0.022, fall) - cos(a * 1.4) * lerp(0.045, 0.078, smooth(1.69, 1.56, y)) - 0.02 * smooth(1.4, 1.1, y)];
+    },
+    w: rig.backWeights(),
+  });
+}
+// Long hair down the back. layers: [locks, degrees covered, height of the tips, distance from the scalp, width]
+export function longHair(m, rig, { hair, light, tip }, layers, { curl = 1, wide = 1 } = {}) {
+  let i = 0;
+  for (const [count, spread, drop, o, width] of layers) for (let k = 0; k < count; k++, i++) {
+    const q = k / (count - 1) * 2 - 1, az = 180 + q * spread / 2, r = sin(i * 12.9) * 0.5 + 0.5, x = sin(q * 1.32) * wide, z = -cos(q * 1.32), wave = sin(i * 2.4) * 0.012 * curl;
+    const len = drop + 0.13 * r + Math.abs(q) * 0.06;
+    m.lock([
+      scalp(az, 62, 0.012), scalp(az, 28, o), scalp(az, -8, o + 0.004), [x * 0.105, 1.5, z * 0.104 - 0.022 - o * 0.7],
+      [x * 0.117 + wave, 1.38, z * 0.095 - 0.042 - o * 0.7], [x * 0.12 - wave * 1.6, 1.25, z * 0.075 - 0.066 - o * 0.7], [x * 0.105 + wave * 2, lerp(1.25, len, 0.55), z * 0.06 - 0.088 - o * 0.6], [x * 0.085 - wave * 2, len, z * 0.045 - 0.1 - o * 0.4],
+    ], { width: width * (0.9 + r * 0.3), thick: 0.42, root: r > 0.6 ? light : hair, tip, away: p => [0, Math.min(p[1], CROWN[1]), Math.min(0, p[2] + 0.1)], n: 24, w: rig.backWeights(), sharp: 3.2 });
+  }
+}
+// Short hair that ends around the jaw or neck. flick turns the tips out (+) or in (-)
+export function shortHair(m, { hair, light, tip }, { spread = 250, low = 1.5, flick = 0.01, count = 15, width = 0.026, ragged = 0.03 }) {
+  for (const [layer, o] of [[0, 0.009], [1, 0.017]]) for (let k = 0; k < count - layer; k++) {
+    const q = (k + layer * 0.5) / (count - 1) * 2 - 1, az = 180 + q * spread / 2, r = sin((k + layer * 31) * 12.9) * 0.5 + 0.5, a = az * PI / 180, end = low - r * ragged + layer * 0.02, R = 0.098 + o;
+    const at = (y, f) => [sin(a) * (R + f), y, cos(a) * (R + f) * 1.02 - 0.016];
+    m.lock([scalp(az, 64, 0.011), scalp(az, 34, o), scalp(az, 4, o + 0.004), at(lerp(1.58, end, 0.45), 0.004), at(end + 0.012, 0), at(end - 0.012, flick)],
+      { width: width * (0.9 + r * 0.25), thick: 0.42, root: r > 0.6 ? light : hair, tip, away: side, n: 18, w: rigid, sharp: 3 });
+  }
+}
+// rows: [azimuth, elevation, azimuth and elevation of the tip, width, lift]
+export function fringe(m, { hair, light }, part, rows) {
+  for (const [az, el, tipAz, tipEl, width, lift] of rows) {
+    m.lock([scalp(lerp(part, az, 0.25), 80, 0.01), scalp(lerp(part, az, 0.8), 58, lift), scalp(az, el - 4, lift + 0.002), scalp(lerp(az, tipAz, 0.6), lerp(el, tipEl, 0.6), lift * 0.8), scalp(tipAz, tipEl, 0.011)],
+      { width, thick: 0.36, root: hair, tip: light, away, n: 16, w: rigid, sharp: 2.6 });
+  }
+}
+// Locks framing the face, falling over the collarbones
+export function faceLocks(m, rig, { hair, light, tip }) {
+  for (const s of [1, -1]) {
+    const w = rig.frontWeights(s);
+    m.lock([scalp(s * 46, 62, 0.011), scalp(s * 70, 36, 0.013), scalp(s * 78, 4, 0.011), [s * 0.09, 1.52, 0.052], [s * 0.1, 1.43, 0.074], [s * 0.091, 1.35, 0.108], [s * 0.1, 1.255, 0.12]], { width: 0.0205, thick: 0.45, root: hair, tip, away: side, n: 26, w, sharp: 3 });
+    m.lock([scalp(s * 62, 58, 0.011), scalp(s * 88, 30, 0.013), scalp(s * 93, 0, 0.012), [s * 0.1, 1.51, 0.022], [s * 0.112, 1.43, 0.04], [s * 0.106, 1.36, 0.076], [s * 0.114, 1.3, 0.088]], { width: 0.019, thick: 0.45, root: light, tip, away: side, n: 24, w, sharp: 3 });
+    m.lock([scalp(s * 58, 40, 0.014), scalp(s * 67, 16, 0.016), scalp(s * 65, -14, 0.011), [s * 0.079, 1.525, 0.066], [s * 0.074, 1.475, 0.078]], { width: 0.0105, thick: 0.5, root: hair, tip, away: side, n: 16, w: p => { const h = smooth(1.49, 1.57, p[1]); return [B.head, h, rig.by[`front${s}`].first, 1 - h]; } });
+  }
+}
+// Hair in front of the ears that ends at the jaw
+export function sideLocks(m, { hair, light, tip }, low = 1.49, width = 0.017) {
+  for (const s of [1, -1]) {
+    m.lock([scalp(s * 48, 60, 0.012), scalp(s * 70, 34, 0.015), scalp(s * 76, 2, 0.013), [s * 0.091, lerp(1.56, low, 0.6), 0.05], [s * 0.08, low, 0.062]], { width, thick: 0.46, root: hair, tip, away: side, n: 18, w: rigid, sharp: 2.8 });
+    m.lock([scalp(s * 66, 54, 0.013), scalp(s * 88, 28, 0.017), scalp(s * 92, -4, 0.015), [s * 0.098, lerp(1.56, low, 0.7), 0.018], [s * 0.09, low - 0.02, 0.03]], { width, thick: 0.46, root: light, tip, away: side, n: 18, w: rigid, sharp: 2.8 });
+  }
+}
+// Three strands wound around any path; at(v, up, out) gives a point beside it
+export function braid(m, { hair, light }, at, { turns = 7.5, wide = 4.6, fat = 4.4, deep = 0.0035, round = 0.0075, w = rigid, nv = 90, taper = () => 1 }) {
+  for (const strand of [0, 1, 2]) m.sheet({
+    nu: 8, nv, closed: true, mat: MAT.HAIR, w, color: strand === 1 ? hair : light,
+    f: (u, v) => { const ph = v * PI * 2 * turns + strand * PI * 2 / 3, a = u * PI * 2, k = taper(v); return at(v, (sin(ph) * wide + sin(a) * fat) * k, (sin(ph * 2) * deep + cos(a) * round) * k); },
+  });
+}
+// Ribbon bow on a knot; tails are optional
+export function bow(m, rig, knot, { main, trim }, { size = 1, tails = 0.29, chain = 'back1' } = {}) {
+  for (const s of [1, -1]) {
+    m.sheet({
+      nu: 14, nv: 5, closed: true, thick: 0.003, w: rigid, color: (u, v) => (v <= 0.12 || v >= 0.88 ? trim : main), vs: [0, 0.12, 0.121, 0.5, 0.879, 0.88, 1],
+      f: (u, v) => { const a = u * PI * 2, r = (1 - cos(a)) / 2; return add(knot, scale([s * r * 0.075, sin(a) * 0.022 * (0.4 + r) + r * 0.016 + (v - 0.5) * 0.004, -(v - 0.5) * 0.04 * (0.35 + r) - 0.004 - r * 0.012], size)); },
+    });
+    if (tails) m.sheet({
+      nu: 4, nv: 12, thick: 0.003, ref: [0, 1.4, 0], vs: [0, 0.2, 0.4, 0.6, 0.8, 0.92, 0.921, 1], color: (u, v) => (v > 0.92 ? trim : main), w: p => { const h = smooth(1.5, 1.6, p[1]); return [B.head, h, ...rig.along(chain, p[1], 1 - h)]; },
+      f: (u, v) => { const wide = lerp(0.008, 0.021, v), cut = v === 1 ? Math.abs(u - 0.5) * 0.03 : 0; return [s * (0.006 + v * 0.045) + (u - 0.5) * wide * 2, knot[1] - v * tails - cut, knot[2] - 0.006 - 0.036 * smooth(0, 0.6, v) + sin(v * 5) * 0.007]; },
+    });
+  }
+}
+export function gem(m, p, r, color, w, mat = MAT.GEM, cell = Math.min(...r) * 0.42) { const pad = r.map(v => v + cell * 1.6); m.solid(q => ellipsoid(q, p, r), sub(p, pad), add(p, pad), cell, { color, mat, w }); }
+
+// ---------- Clothes for the trunk ----------
+
+export const turn = u => Math.abs(((u + 0.5) % 1) - 0.5) * 360; // 0 at the front, 180 at the back
+const LOW = [0, 0.98, -0.006], HIGH = [0, 1.45, -0.012];
+export const level = y => (y - LOW[1]) / (HIGH[1] - LOW[1]);
+export const blouse = (m, color, from = 1.26) => m.wrap(torso, [0, from, -0.009], HIGH, { off: 0.0035, nu: 48, nv: from < 1.1 ? 34 : 18, color, w: W.torso });
+// Fitted bodice with trimmed edge; `panel` is a strip down the front, as a share of the way around
+export function bodice(m, { main, trim, inner }, edge, { panel = 0.045, seam = 0.012, off = 0.0105 } = {}) {
+  const a = panel, b = panel + seam, us = Array.from({ length: 49 }, (_, i) => i / 48).concat(panel ? [a, a + 0.0001, b, b + 0.0001, 1 - b - 0.0001, 1 - b, 1 - a - 0.0001, 1 - a] : []).sort((x, y) => x - y);
+  m.wrap(torso, LOW, HIGH, {
+    off: (u, v) => off - 0.003 * smooth(0.96, 1, v), to: u => level(edge(turn(u))), us, vs: [0, 0.12, 0.24, 0.36, 0.48, 0.6, 0.72, 0.84, 0.93, 0.955, 0.9551, 1], thick: 0.006, w: W.torso,
+    color: (u, v) => { const q = Math.min(u, 1 - u); return v > 0.955 ? trim : panel && q <= a + 0.00005 ? inner : panel && q < b + 0.00005 ? trim : main; },
+  });
+}
+export const chest = (x, y, off = 0) => [x, y, reach(torso, [x, y, 0], [0, 0, 1], 0, 0.2) + off];
+export function buttons(m, color, n = 4, y0 = 1.1, step = 0.052) {
+  for (let k = 0; k < n; k++) { const y = y0 + k * step, z = reach(torso, [0, y, 0], [0, 0, 1], 0.011, 0.2); m.solid(p => ellipsoid(p, [0, y, z], [0.0062, 0.0062, 0.004]), [-0.01, y - 0.01, z - 0.008], [0.01, y + 0.01, z + 0.008], 0.0024, { color, mat: MAT.METAL, w: W.torso }); }
+}
+// Standing collar, open at the throat by `gap` radians on each side
+export function collar(m, { main, trim, inner }, { gap = 0.42, top = 1.458, flare = 0.007 } = {}) {
+  m.sheet({
+    nu: 30, thick: 0.005, lining: inner, ref: [0, 1.43, -0.012], w: W.torso, vs: [0, 0.25, 0.5, 0.75, 0.84, 0.8401, 1], color: (u, v) => (v > 0.84 ? trim : main),
+    f: (u, v) => {
+      const a = lerp(gap, PI * 2 - gap, u), d = [sin(a), 0, cos(a)], y = lerp(1.398, top + 0.012 * cos(a + PI), v), c = [0, Math.max(1.425, y), -0.012];
+      return add([0, y, -0.012], d, reach(torso, c, d, 0, 0.2) + 0.007 + flare * v + (1 - v) * 0.012);
+    },
+  });
+}
+export function belt(m, { main, trim }, { y = 1.032, tall = 0.04, off = 0.017, buckle = true } = {}) {
+  m.wrap(torso, [0, y - tall / 2, -0.004], [0, y + tall / 2, -0.004], { off, nu: 36, thick: 0.007, vs: [0, 0.16, 0.161, 0.5, 0.839, 0.84, 1], color: (u, v) => (v <= 0.16 || v >= 0.84 ? trim : main), mat: MAT.LEATHER, w: W.torso });
+  const z = reach(torso, [0, y, 0], [0, 0, 1], 0, 0.2) + off + 0.002;
+  if (buckle) m.solid(p => { const q = Math.hypot(p[0], (p[1] - y) * 1.15); return Math.max(Math.abs(q - 0.022) - 0.0055, Math.abs(p[2] - z) - 0.005); }, [-0.034, y - 0.034, z - 0.012], [0.034, y + 0.034, z + 0.012], 0.0028, { color: trim, mat: MAT.METAL, w: W.torso });
+}
+const WAIST = 1.03;
+// hem(a): height of the edge around the body; `open` leaves a slit of that many radians at angle `at`
+export function skirt(m, rig, { main, trim, inner }, { hem, flare, off, pleats = 20, fold = 0.085, power = 0.8, open = 0, at = 0, rows = [0, 0.08, 0.18, 0.3, 0.42, 0.54, 0.66, 0.78, 0.88, 0.881, 0.915, 0.9151, 0.95, 0.9501, 1], shade }) {
+  const angle = u => (open ? at + open / 2 + u * (PI * 2 - open) : u * PI * 2);
+  m.sheet({
+    nu: 96, closed: !open, thick: 0.004, lining: inner, vs: rows, ref: open ? [0, 0.9, 0] : undefined,
+    color: (u, v) => ((v > 0.88 && v < 0.9151) || v > 0.95 ? trim : shade ? shade(v) : main),
+    f: (u, v) => {
+      const a = angle(u), y = lerp(WAIST - 0.005, hem(a), v), d = [sin(a), 0, cos(a)];
+      const r0 = reach(torso, [0, WAIST, -0.004], d, 0, 0.3) + off, body = reach(torso, [0, Math.max(0.9, y), -0.004], d, 0, 0.3) + off, r = Math.max(body, r0 + flare * v ** power) * (1 + fold * v * cos(a * pleats));
+      return [d[0] * r, y, -0.004 + d[2] * r];
+    },
+    w: (p, u) => rig.skirtWeights(angle(u) / (PI * 2), p[1]),
+  });
+}
+
+// ---------- Limbs; s is +1 for her left ----------
+
+const limb = s => { const a0 = shoulder(s), d = armDir(s); return { f: arm(s), pt: t => add(a0, d, t), w: W.arm(s), a0 }; };
+export function puff(m, s, { main, inner }, { size = 0.021, to = 0.135 } = {}) {
+  const { f, pt, w, a0 } = limb(s);
+  m.wrap(p => Math.min(f(p), cone(p, add(a0, [-s * 0.03, 0.006, 0]), a0, 0.045, 0.045)), pt(-0.045), pt(to), {
+    nu: 40, nv: 16, max: 0.14, w, color: main, thick: 0.004, lining: inner,
+    off: (u, v) => 0.004 + size * sin(PI * clamp(v * 0.93 + 0.04)) ** 0.7 * (1 + 0.1 * cos(u * PI * 24) * v),
+  });
+}
+export function armband(m, s, { main, trim }, from = 0.125, to = 0.148) { const { f, pt, w } = limb(s); m.wrap(f, pt(from), pt(to), { off: 0.007, thick: 0.004, vs: [0, 0.3, 0.301, 0.7, 0.701, 1], color: (u, v) => (v <= 0.3 || v >= 0.701 ? trim : main), w, max: 0.1 }); }
+export function glove(m, s, { main, trim }, from = 0.225) { const { f, pt, w } = limb(s); m.wrap(f, pt(from), pt(0.478), { off: (u, v) => 0.004 + 0.006 * (1 - smooth(0, 0.12, v)), vs: [0, 0.03, 0.0301, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1], thick: 0.003, color: (u, v) => (v <= 0.03 ? trim : main), mat: MAT.LEATHER, w, max: 0.1 }); }
+export function bracer(m, s, { main, trim }, from = 0.335, to = 0.445) {
+  const { f, pt, w } = limb(s);
+  m.wrap(f, pt(from), pt(to), {
+    off: (u, v) => 0.008 + 0.005 * (1 - v), from: u => 0.22 * (0.5 + 0.5 * cos(u * PI * 2 + s * PI / 2)), thick: 0.004, vs: [0, 0.1, 0.101, 0.35, 0.6, 0.9, 0.901, 1],
+    color: (u, v) => (v <= 0.1 || v >= 0.901 ? trim : main), mat: MAT.LEATHER, w, max: 0.1,
+  });
+}
+// A sleeve of any cut: off(v) is its distance from the arm
+export function sleeve(m, s, { main, trim, inner }, { from, to, off, edge = 0.93, wave = 0, waves = 8 }) {
+  const { f, pt, w, a0 } = limb(s);
+  m.wrap(from < 0 ? p => Math.min(f(p), cone(p, add(a0, [-s * 0.03, 0.006, 0]), a0, 0.045, 0.045)) : f, pt(from), pt(to), {
+    nu: 40, max: 0.14, w, thick: 0.004, lining: inner, vs: [0, 0.07, 0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, edge, edge + 0.0001, 1], color: (u, v) => (v > edge ? trim : main), off: (u, v) => off(v) * (1 + wave * v * cos(u * PI * 2 * waves)),
+  });
+}
+
+const HIP = s => [s * 0.085, 0.93, 0], ANKLE = s => [s * 0.073, 0.085, -0.018], down = y => (0.93 - y) / 0.845;
+export const tights = (m, s, color, low = 0.085, high = 0.93) => m.wrap(leg(s), HIP(s), ANKLE(s), { from: down(high), to: down(low), off: 0.002, nu: 24, nv: 40, color, w: W.leg(s), max: 0.16 });
+export function boot(m, s, { main, trim, cuff, sole }, { top = 0.435, strap = true, dip = 0.022 } = {}) {
+  const l = leg(s), w = W.leg(s);
+  m.wrap(l, HIP(s), ANKLE(s), {
+    from: u => down(top + dip * cos(u * PI * 2)), to: down(0.075), nu: 28, max: 0.16, thick: 0.005, mat: MAT.LEATHER, w, off: (u, v) => 0.007 + 0.009 * (1 - smooth(0, 0.2, v)) + 0.004 * smooth(0.8, 1, v),
+    vs: [0, 0.035, 0.0351, 0.15, 0.1501, 0.185, 0.1851, 0.3, 0.42, 0.54, 0.66, 0.78, 0.86, 0.92, 1], color: (u, v) => (v <= 0.035 || (v > 0.15 && v < 0.1851) ? trim : v < 0.151 ? cuff : main),
+  });
+  shoe(m, s, { main, sole });
+  if (strap) m.wrap(l, HIP(s), ANKLE(s), { from: down(0.135), to: down(0.112), off: 0.016, max: 0.16, thick: 0.004, vs: [0, 1], color: trim, mat: MAT.METAL, w });
+}
+export function shoe(m, s, { main, sole }) {
+  const x = s * 0.073, w = W.bone(s > 0 ? 'footL' : 'footR');
+  const f = p => Math.max(smin(smin(cone(p, [x, 0.052, -0.032], [x + s * 0.004, 0.034, 0.088], 0.036, 0.026), cone(p, [x + s * 0.004, 0.032, 0.085], [x, 0.03, 0.122], 0.027, 0.016), 0.03), cone(p, [x, 0.1, -0.02], [x, 0.05, -0.02], 0.037, 0.036), 0.03), 0.016 - p[1]);
+  m.solid(f, [x - 0.06, 0, -0.09], [x + 0.06, 0.15, 0.16], 0.0055, { color: main, mat: MAT.LEATHER, w });
+  m.solid(p => { const q = f([p[0], Math.max(0.03, p[1]), p[2]]) - 0.004, arch = p[1] < 0.011 ? 0.012 - Math.abs(p[2] - 0.0) : -1; return Math.max(q, p[1] - 0.021, 0.0005 - p[1], arch); }, [x - 0.06, -0.008, -0.09], [x + 0.06, 0.03, 0.16], 0.0055, { color: sole, mat: MAT.LEATHER, w });
+}
+// A band around the thigh or shin between two heights
+export const legband = (m, s, color, y0, y1, off = 0.008, mat = MAT.LEATHER) => m.wrap(leg(s), HIP(s), ANKLE(s), { from: down(y0), to: down(y1), off, max: 0.16, thick: 0.004, vs: [0, 1], color, mat, w: W.leg(s) });
