@@ -1,7 +1,7 @@
 // How the people of Weathervale look. They share the body, hair and clothing tools of the playable cast.
 import { add, lerp, smooth } from './math.js';
 import { MAT, Sculpt, cone, ellipsoid, hex, reach, smin } from './sculpt.js';
-import { B, W, addHands, addSkin, leg, skull, stature, torso } from './body.js';
+import { B, STATURE, W, addHands, addSkin, leg, skull, stature, torso } from './body.js';
 import * as wear from './wardrobe.js';
 import { CROWN, Rig, rigid, scalp } from './wardrobe.js';
 
@@ -54,8 +54,8 @@ export const ball = (m, p, r, color) => m.solid(q => ellipsoid(q, p, r), p.map((
 export const skirtRig = (n, points, o) => { const r = new Rig(); if (n) r.skirt(n, points, o); return r; };
 export const LONG = [[0.12, 0.98, 0.095], [0.18, 0.76, 0.16], [0.215, 0.5, 0.2], [0.245, 0.2, 0.235]];
 
-export function begin(look, size = {}) { Object.assign(stature, { bust: 1, belly: 0, broad: 0, ...size }); const m = new Sculpt(); m.coarse = 1.4; addSkin(m, { skin: hex(look.skin) }); return m; }
-export const end = m => { Object.assign(stature, { bust: 1, belly: 0, broad: 0 }); return m.finish(); };
+export function begin(look, size = {}) { Object.assign(stature, STATURE, { heel: 0.012 }, size); const m = new Sculpt(); m.coarse = 1.4; addSkin(m, { skin: hex(look.skin) }); return m; }
+export const end = m => { Object.assign(stature, STATURE); return m.finish(); };
 
 // ---------- The people ----------
 

@@ -7,7 +7,7 @@ import { CROWN, Rig, rigid, scalp } from './wardrobe.js';
 
 export const look = {
   skin: '#8a5638', blush: '#a8483c', eye: '#2fa7b8', eyeLight: '#c4fff4', eyeDark: '#0f3a52', lash: '#140f1c', crease: '#4e2c22aa',
-  brow: '#17252e', lip: '#93423e', mouth: '#4e1e22',
+  brow: '#17252e', lip: '#93423e', mouth: '#4e1e22', tilt: 0.13, eyeH: 0.84, smile: 0.3, mouthW: 1.08,
 };
 const HAIR = { hair: hex('#1f4a57'), deep: hex('#122c38'), tip: hex('#5fd8d0'), light: hex('#2c6673') };
 const NIGHT = hex('#1d2c4c'), DEEP = hex('#121b33'), SEA = hex('#2b7f94'), PEARL = hex('#e6ebee'), GOLD = hex('#e9bf60'), GEM = hex('#66e4ff'), BLACK = hex('#1a1d29');
@@ -39,6 +39,7 @@ function addHair(m) {
 }
 
 function addClothes(m) {
+  wear.yoke(m, NIGHT, 0.019);
   wear.blouse(m, BLACK, 1.02);
   wear.bodice(m, { main: NIGHT, trim: GOLD, inner: SEA }, t => 1.25 + 0.15 * smooth(4, 66, t), { panel: 0.018, seam: 0.008, off: 0.018 });
   wear.collar(m, { main: NIGHT, trim: GOLD, inner: SEA }, { gap: 0.22, top: 1.474, flare: 0.002 });
@@ -64,6 +65,11 @@ function addClothes(m) {
   const a = [-0.2, 0.98, -0.06], b = [-0.23, 0.7, -0.14], d = norm(sub(a, b)), w = () => [B.hips, 1];
   m.solid(p => cone([p[0] * 1.4 + 0.08, p[1], p[2]], [a[0] * 1.4 + 0.08, a[1], a[2]], [b[0] * 1.4 + 0.08, b[1], b[2]], 0.038, 0.03), [-0.27, 0.65, -0.2], [-0.15, 1.04, 0], 0.0085, { color: p => (p[1] > 0.965 || p[1] < 0.7 ? GOLD : NIGHT), mat: MAT.LEATHER, w });
   for (let k = 0; k < 5; k++) { const o = add(a, [0, 0, (k - 2) * 0.012]); m.lock([o, add(o, d, 0.07), add(o, d, 0.13)], { width: 0.008, thick: 0.35, root: BLACK, tip: k % 2 ? PEARL : HAIR.tip, away: () => [0, 0.9, -0.1], n: 6, blunt: 0.3, sharp: 9, mat: MAT.CLOTH, w }); }
+  // Moonlit panels at the hips and a tide line of gold
+  const over = { hem: a => 0.3 + 0.05 * Math.cos(a * 2), flare: 0.21, off: 0.022, pleats: 5, fold: 0.04 }, fine = { metal: GOLD, gem: GEM };
+  wear.petals(m, rig, { main: SEA, trim: GOLD, lining: NIGHT }, over, [[0.55, 0.26, 0.26], [-0.55, 0.26, 0.26], [0, 0.24, 0.38], [1.15, 0.24, 0.32], [-1.15, 0.24, 0.32]], { sharp: 0.8, rim: 0.07 });
+  wear.hemwork(m, rig, over, [0, 0.62, -0.62, 1.2, -1.2], fine, { size: 0.036, at: 0.78 }); wear.chestwork(m, GOLD, { x: 0.034, y: 1.13, off: 0.024 });
+  for (const s of [1, -1]) wear.greave(m, s, { ...fine, main: SEA }, { top: 0.52, low: 0.26, off: 0.012 });
 }
 
 export const sheath = { bone: 'chest', at: [0.0, 1.17, -0.235], dir: norm([0.5, 0.86, 0]), front: [0, 0, -1] };

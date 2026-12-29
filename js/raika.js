@@ -7,7 +7,7 @@ import { CROWN, Rig, rigid, scalp } from './wardrobe.js';
 
 export const look = {
   skin: '#f3cdb6', blush: '#dd8a86', eye: '#8a4fd8', eyeLight: '#f0c8ff', eyeDark: '#35155f', lash: '#24143a', crease: '#a2647aaa',
-  brow: '#3c2260', lip: '#c9566a', mouth: '#7c2c42',
+  brow: '#3c2260', lip: '#c9566a', mouth: '#7c2c42', tilt: 0.12, eyeH: 0.9, frown: 0.0013, smile: 0.1,
 };
 const HAIR = { hair: hex('#4a2c7c'), deep: hex('#301b56'), tip: hex('#a678ea'), light: hex('#5f3c98') };
 const INDIGO = hex('#2c2450'), PLUM = hex('#5b3a8e'), CRIMSON = hex('#b32c48'), GOLD = hex('#e8bb56'), CREAM = hex('#efe4da'), BLACK = hex('#241f33'), GEM = hex('#d49bff');
@@ -49,6 +49,7 @@ function addHair(m) {
 }
 
 function addClothes(m) {
+  wear.yoke(m, PLUM, 0.02);
   wear.blouse(m, CREAM, 1.02);
   wear.bodice(m, { main: PLUM, trim: GOLD, inner: PLUM }, t => 1.27 + 0.14 * smooth(6, 58, t), { panel: 0, off: 0.018 });
   // The robe crosses over the chest
@@ -81,6 +82,12 @@ function addClothes(m) {
     wear.boot(m, s, { main: INDIGO, trim: GOLD, cuff: CRIMSON, sole: BLACK }, { top: 0.44, dip: 0.04 });
   }
   addHands(m, hex(look.skin), MAT.SKIN);
+  // Lacquered panels at the hips, gold lightning scrolls, armoured shins
+  const over = { hem: a => 0.73 - 0.05 * (0.5 - 0.5 * Math.cos(a)) + 0.012 * Math.cos(a * 6), flare: 0.125, off: 0.014, pleats: 9, fold: 0.05 }, fine = { metal: GOLD, gem: GEM };
+  wear.petals(m, rig, { main: INDIGO, trim: GOLD, lining: CRIMSON }, over, [[1.35, 0.3, 0.27], [-1.35, 0.3, 0.27], [-0.75, 0.24, 0.2], [2.0, 0.28, 0.23], [-2.0, 0.28, 0.23]], { sharp: 2.4, rim: 0.08 });
+  wear.hemwork(m, rig, over, [-0.25, 2.6, -2.6], fine, { size: 0.026, at: 0.66 });
+  for (const s of [1, -1]) { wear.greave(m, s, { ...fine, main: PLUM }, { top: 0.37, low: 0.16, off: 0.012 }); wear.earring(m, s, GOLD, CRIMSON, 0.03); }
+  wear.garter(m, -1, { ...fine, main: CRIMSON }, 0.63);
 }
 
 export const sheath = { bone: 'chest', at: [-0.02, 1.2, -0.25], dir: norm([0.5, 0.86, -0.02]), front: [0, 0, -1] };

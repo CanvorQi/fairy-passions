@@ -7,7 +7,7 @@ import { CROWN, Rig, rigid, scalp } from './wardrobe.js';
 
 export const look = {
   skin: '#f9e6df', blush: '#f0a9b4', eye: '#5b8fd6', eyeLight: '#d9f4ff', eyeDark: '#23376f', lash: '#5a6384', crease: '#b48a9caa',
-  brow: '#9aa8c4', lip: '#dd8b9b', mouth: '#8d4a5e',
+  brow: '#9aa8c4', lip: '#dd8b9b', mouth: '#8d4a5e', tilt: 0.09, eyeH: 0.93, smile: 0.2, mouthW: 0.88,
 };
 const HAIR = { hair: hex('#dfe7f1'), deep: hex('#aebdd4'), tip: hex('#8fc3ee'), light: hex('#f4f8fc') };
 const ICE = hex('#a9cfe8'), WHITE = hex('#eef2f6'), SHADE = hex('#c3d0df'), NAVY = hex('#2b3f6b'), SILVER = hex('#d2dce8'), FUR = hex('#f6f7f9'), GEM = hex('#9fe6ff');
@@ -56,6 +56,11 @@ function addClothes(m) {
     wear.tights(m, s, WHITE); wear.boot(m, s, { main: NAVY, trim: SILVER, cuff: ICE, sole: SILVER }, { top: 0.5 });
   }
   addHands(m, NAVY, MAT.LEATHER, 0.0012);
+  // Panels like shards of ice, silver frost on coat and boots
+  const over = { hem: a => 0.7 - 0.36 * (0.5 - 0.5 * Math.cos(a)) ** 1.4, flare: 0.24, off: 0.022, pleats: 8, fold: 0.06 }, fine = { metal: SILVER, gem: GEM };
+  wear.petals(m, rig, { main: NAVY, trim: SILVER, lining: ICE }, over, [[0.95, 0.24, 0.22], [-0.95, 0.24, 0.22], [1.45, 0.22, 0.3], [-1.45, 0.22, 0.3], [2.75, 0.24, 0.42], [-2.75, 0.24, 0.42]], { sharp: 0.7, rim: 0.08 });
+  wear.hemwork(m, rig, over, [1.2, -1.2, 1.9, -1.9, 2.5, -2.5, Math.PI], fine, { size: 0.032, at: 0.8 }); wear.chestwork(m, SILVER, { x: 0.05, y: 1.13, off: 0.024 });
+  for (const s of [1, -1]) { wear.greave(m, s, { ...fine, main: ICE }, { top: 0.42, low: 0.2, off: 0.012 }); wear.earring(m, s, SILVER, GEM, 0.034); }
 }
 
 export const sheath = { bone: 'hips', at: [0.205, 1.0, 0.045], dir: norm([0.08, -0.62, -0.78]), front: [1, 0, 0] };

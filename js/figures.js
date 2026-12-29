@@ -33,7 +33,7 @@ export class Figure {
   constructor(r, id, made) {
     const { mesh, rig } = made.cast[id] || made.folk[id];
     this.id = id; this.who = CAST[id] || FOLK[id]; this.mesh = mesh; this.weapon = made.weapon[this.who.model || this.who.weapon]?.mesh;
-    this.face = r.faces(faceTextures(this.who.look)); this.actor = new Actor(rig.chains, rig.count); if (this.who.weapon === 'Greatsword') this.actor.reach = -0.12; // both hands on the grip
+    this.face = r.faces(faceTextures(this.who.look)); this.actor = new Actor(rig.chains, rig.count, rig.soft); if (this.who.weapon === 'Greatsword') this.actor.reach = -0.12; // both hands on the grip
     this.armed = false; this.grow = 1; this.glow = 0;
   }
   update(dt, s, armed, time) {

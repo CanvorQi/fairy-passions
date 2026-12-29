@@ -7,7 +7,7 @@ import { CROWN, Rig, rigid, scalp } from './wardrobe.js';
 
 export const look = {
   skin: '#e6b08a', blush: '#df7a5e', eye: '#7d8f2e', eyeLight: '#e4e08a', eyeDark: '#37330f', lash: '#3f2614', crease: '#a05f40aa',
-  brow: '#94652a', lip: '#cf6f5c', mouth: '#84382f', freckles: '#a85f3c',
+  brow: '#94652a', lip: '#cf6f5c', mouth: '#84382f', tilt: -0.03, eyeH: 1.05, smile: 1.6, mouthW: 1.12, arch: 0.001, freckles: '#a85f3c',
 };
 const HAIR = { hair: hex('#cf9c44'), deep: hex('#9a6c2c'), tip: hex('#f0d68a'), light: hex('#e0b65c') };
 const MOSS = hex('#55703a'), MOSS_DEEP = hex('#394d2a'), CREAM = hex('#e6d9bd'), LEATHER = hex('#8a5a36'), DARK = hex('#4c3324'), BRASS = hex('#d3a24a'), LEAF = hex('#86b04a'), BARK = hex('#5b4632'), GEM = hex('#b8f05a');
@@ -82,6 +82,11 @@ function addClothes(m) {
   const a = [-0.16, 1.06, -0.13], b = [-0.2, 0.72, -0.17], w = () => [B.hips, 1], d = norm(sub(a, b));
   m.solid(p => cone(p, a, b, 0.036, 0.03), sub([-0.2, 0.72, -0.17], [0.05, 0.05, 0.05]), add([-0.16, 1.06, -0.13], [0.05, 0.05, 0.05]), 0.009, { color: LEATHER, mat: MAT.LEATHER, w });
   for (let k = 0; k < 6; k++) { const o = add(a, [Math.sin(k * 1.05) * 0.018, 0, Math.cos(k * 1.05) * 0.018]), tip = add(o, d, 0.13); m.lock([o, add(o, d, 0.07), tip], { width: 0.009, thick: 0.35, root: BARK, tip: k % 2 ? CREAM : LEAF, away: () => scale(add(a, b), 0.5), n: 6, blunt: 0.3, sharp: 9, mat: MAT.CLOTH, w }); }
+  // A second row of leaves over the skirt, brass scrolls and shin guards
+  const over = { hem: leafy(0.795), flare: 0.11, off: 0.012, pleats: 10, fold: 0.05 }, fine = { metal: BRASS, gem: GEM };
+  wear.petals(m, rig, { main: LEAF, trim: BRASS, lining: MOSS }, over, [0, 1.05, -1.05, 2.1, -2.1, Math.PI].map((a, i) => [a, 0.36, i % 2 ? 0.17 : 0.14]), { rim: 0.06 });
+  wear.chestwork(m, BRASS, { x: 0.04, y: 1.12, size: 0.022 });
+  for (const s of [1, -1]) { wear.greave(m, s, { ...fine, main: MOSS }, { top: 0.33, low: 0.17, off: 0.012 }); wear.earring(m, s, BRASS, GEM, 0.018); }
 }
 
 export const sheath = { bone: 'chest', at: [0.0, 1.17, -0.215], dir: norm([0.5, 0.86, 0]), front: [0, 0, -1] };

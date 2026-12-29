@@ -7,7 +7,7 @@ import { CROWN, Rig, rigid, scalp } from './wardrobe.js';
 
 export const look = {
   skin: '#c58a66', blush: '#c9583f', eye: '#e0861f', eyeLight: '#ffdf7e', eyeDark: '#5a1c12', lash: '#1c0f14', crease: '#7c3f30aa',
-  brow: '#2c161c', lip: '#b8483f', mouth: '#6d2526',
+  brow: '#2c161c', lip: '#b8483f', mouth: '#6d2526', tilt: 0.14, eyeH: 0.88, frown: 0.0016, smile: 1.2, mouthW: 1.12,
 };
 const HAIR = { hair: hex('#33202b'), deep: hex('#22141d'), tip: hex('#e2512f'), light: hex('#4a2a36') };
 const WINE = hex('#5a1a2c'), WINE_DEEP = hex('#3a1220'), FLAME = hex('#c93a2b'), GOLD = hex('#e6ae4c'), BLACK = hex('#2a2229'), GEM = hex('#ff9a3c');
@@ -44,6 +44,7 @@ function addHair(m) {
 }
 
 function addClothes(m) {
+  wear.yoke(m, WINE, 0.012);
   const cut = { main: WINE, trim: GOLD, inner: WINE_DEEP };
   wear.blouse(m, BLACK, 1.02);
   wear.bodice(m, cut, t => 1.3 + 0.1 * smooth(20, 70, t), { panel: 0.035, off: 0.011 });
@@ -71,6 +72,11 @@ function addClothes(m) {
     wear.legband(m, s, FLAME, 0.7, 0.682, 0.006);
   }
   addHands(m, hex(look.skin), MAT.SKIN);
+  // Tongues of flame over the coat, gold on its hem and boots
+  const over = { hem: a => 0.57 - 0.17 * (0.5 - 0.5 * Math.cos(a)), flare: 0.175, off: 0.014, pleats: 9, fold: 0.07 }, fine = { metal: GOLD, gem: GEM };
+  wear.petals(m, rig, { main: FLAME, trim: GOLD, lining: WINE }, over, [[1.25, 0.26, 0.27], [1.85, 0.3, 0.34], [-1.85, 0.3, 0.34], [2.5, 0.3, 0.4], [-2.5, 0.3, 0.4], [Math.PI, 0.3, 0.46]], { sharp: 0.8, rim: 0.07 });
+  wear.hemwork(m, rig, over, [0.85, -0.85, 1.55, -1.55, 2.3, -2.3, Math.PI], fine, { size: 0.03, at: 0.8 }); wear.chestwork(m, GOLD, { x: 0.045, y: 1.15 });
+  for (const s of [1, -1]) { wear.greave(m, s, { ...fine, main: WINE }, { top: 0.5, low: 0.27, off: 0.012 }); wear.earring(m, s, GOLD, GEM, 0.036); }
 }
 
 export const sheath = { bone: 'chest', at: [0.02, 1.2, -0.185], dir: norm([-0.5, 0.86, -0.02]), front: [0, 0, -1] };

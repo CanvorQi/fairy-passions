@@ -7,7 +7,7 @@ import { CROWN, Rig, rigid, scalp } from './wardrobe.js';
 
 export const look = {
   skin: '#f4dcd0', blush: '#e39a9a', eye: '#c98a3c', eyeLight: '#ffeab0', eyeDark: '#5c2f18', lash: '#26304a', crease: '#a87684aa',
-  brow: '#55709a', lip: '#cc6c78', mouth: '#7f3547',
+  brow: '#55709a', lip: '#cc6c78', mouth: '#7f3547', tilt: 0.07, eyeH: 0.87, frown: 0.0008, smile: -0.1,
 };
 const HAIR = { hair: hex('#7f9fc4'), deep: hex('#58769c'), tip: hex('#cfe4f4'), light: hex('#9ab8d6') };
 const BLACK = hex('#25283a'), DEEP = hex('#171927'), WHITE = hex('#e8ebf0'), SHADE = hex('#bcc5d3'), BLUE = hex('#35507e'), SILVER = hex('#cdd6e2'), GEM = hex('#9fe6ff');
@@ -62,6 +62,12 @@ function addClothes(m) {
     wear.tights(m, s, WHITE); wear.boot(m, s, { main: BLACK, trim: SILVER, cuff: BLUE, sole: DEEP }, { top: 0.5, dip: 0.03 });
   }
   addHands(m, WHITE, MAT.LEATHER, 0.0012);
+  // Silver scrolls on the coat, plate over the shins, a strap for the ledger
+  const over = { hem: a => 0.6 - 0.05 * (0.5 - 0.5 * Math.cos(a)), flare: 0.12, off: 0.015, pleats: 7, fold: 0.05 }, fine = { metal: SILVER, gem: GEM };
+  wear.petals(m, rig, { main: BLUE, trim: SILVER, lining: WHITE }, over, [[1.15, 0.28, 0.27], [-1.15, 0.28, 0.27], [1.75, 0.26, 0.34], [-1.75, 0.26, 0.34]], { sharp: 1.6, rim: 0.08 });
+  wear.hemwork(m, rig, over, [0.72, -0.72, 1.45, -1.45], fine, { size: 0.027, at: 0.8 }); wear.chestwork(m, SILVER, { x: 0.066, y: 1.11, off: 0.02, size: 0.02 });
+  for (const s of [1, -1]) { wear.greave(m, s, { ...fine, main: SHADE }, { top: 0.46, low: 0.2, off: 0.013 }); wear.earring(m, s, SILVER, GEM, 0.026); }
+  wear.garter(m, 1, { ...fine, main: BLACK }, 0.64);
 }
 
 export const sheath = { bone: 'chest', at: [-0.14, 1.44, -0.235], dir: norm([0.48, -0.87, -0.05]), front: [0, 0, -1] };

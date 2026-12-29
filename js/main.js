@@ -22,9 +22,10 @@ import { FORGE, LAMPS, POT, TOWN, TOWN_LAMPS } from './places.js';
 import { Journey, QUESTS } from './quests.js';
 import { Screens } from './screens.js';
 import { Things } from './things.js';
+import { pieceFor } from './music.js';
 import { QUALITY, loadSettings, saveSettings, settingsRows } from './settings.js';
 
-const VERSION = '0.5', SAVE_KEY = 'fairy-passions.save', SLOT_KEY = 'fairy-passions.slot', FOV = 44 * Math.PI / 180, HOURS_PER_SECOND = 24 / 1200, CHEST = 1.32, LIGHTS = 12;
+const VERSION = '0.6', SAVE_KEY = 'fairy-passions.save', SLOT_KEY = 'fairy-passions.slot', FOV = 44 * Math.PI / 180, HOURS_PER_SECOND = 24 / 1200, CHEST = 1.32, LIGHTS = 12;
 const $ = s => document.querySelector(s);
 const settings = loadSettings(), ui = new Ui(), audio = new Audio(), fx = new Effects();
 
@@ -141,7 +142,7 @@ function close() {
 }
 
 function apply() {
-  audio.setVolumes(settings.music / 10, settings.effects / 10);
+  audio.setVolumes(settings.music / 10, settings.effects / 10); for (const g of Object.values(figures)) g.actor.flex = g.actor.soft.length ? settings.body : 0;
   if (r) resize();
 }
 const quality = () => QUALITY[settings.quality < 0 ? auto : settings.quality];
@@ -613,7 +614,7 @@ function drawStudio(aspect, g, portrait = false) {
 // ---------- Main loop ----------
 
 function endIntro() { intro = null; title(); }
-let last = 0;
+let last = 0, inTown = false;
 function frame(now) {
   requestAnimationFrame(frame);
   const raw = (now - last) / 1000, dt = clamp(raw, 0, 0.05);
@@ -625,6 +626,10 @@ function step(dt, raw = dt) {
   if (state === 'gate' || state === 'sail') return;
   if (state === 'intro') { if (intro.draw($('#intro'), dt)) endIntro(); return; }
   if (state === 'play') play(dt);
+  if (state === 'play') { // in town the waltz lasts until she is well past the last house
+    const [sx, sz] = world.square, night = hour > 19.4 || hour < 5.4; inTown = Math.hypot(player.x - sx, player.z - sz) < (inTown ? 46 : 36);
+    audio.suit(pieceFor({ fight: combat.danger > 0, town: inTown, isle: world.id === 'isle', night }));
+  } else if (state === 'title') audio.suit('island');
   audio.update(state !== 'gate', state === 'play' ? smooth(4, 9, Math.hypot(player.speed, player.vy)) * (player.mode === 'ground' ? 0.35 : 1) : 0, 1 - smooth(1.5, 5, world.height(player.x, player.z)), time);
   fade = Math.min(1, fade + dt * 1.4);
   if (state === 'character') {
@@ -718,7 +723,7 @@ async function load() {
   begin.disabled = false; begin.textContent = 'Click to begin';
   begin.onclick = () => { audio.unlock(); intro = new Intro(audio); show('intro'); };
   show('gate'); sculptCoast().catch(e => console.warn('The mainland is late:', e.message));
-  if (location.hash === '#debug') window.game = { get journey() { return journey; }, things, screens, news, labels, get talk() { return talk; }, step, combat, fx, figures, key, friends, setShown(id, t) { shown = id; tab = t; ui.character(id, t, combat, () => {}); }, start, title, place, openCharacter, openMap, openMenu, openSettings, show, cam, studio, save: () => save, get world() { return world; }, lands, prepare, voyage, moor, weather, USE, greet, told, input, settings, resize, r, set hour(h) { hour = h; }, get player() { return player; }, get hero() { return hero; } };
+  if (location.hash === '#debug') window.game = { audio, get journey() { return journey; }, things, screens, news, labels, get talk() { return talk; }, step, combat, fx, figures, key, friends, setShown(id, t) { shown = id; tab = t; ui.character(id, t, combat, () => {}); }, start, title, place, openCharacter, openMap, openMenu, openSettings, show, cam, studio, save: () => save, get world() { return world; }, lands, prepare, voyage, moor, weather, USE, greet, told, input, settings, resize, r, set hour(h) { hour = h; }, get player() { return player; }, get hero() { return hero; } };
   requestAnimationFrame(t => { last = t; frame(t); });
 }
 $('#intro').addEventListener('click', () => { if (state === 'intro' && intro?.t > 0.4) endIntro(); });

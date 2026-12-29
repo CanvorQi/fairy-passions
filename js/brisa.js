@@ -8,7 +8,7 @@ import { CROWN, Rig, rigid, scalp } from './wardrobe.js';
 
 export const look = {
   skin: '#b97a53', blush: '#c75540', eye: '#d9782a', eyeLight: '#ffe99a', eyeDark: '#5b2410', lash: '#2f1610', crease: '#74402baa',
-  brow: '#8a3422', lip: '#b5513f', mouth: '#642219', freckles: '#7a4227',
+  brow: '#8a3422', lip: '#b5513f', mouth: '#642219', tilt: 0.02, eyeH: 1.06, arch: 0.0012, smile: 2.2, mouthW: 1.2, freckles: '#7a4227',
 };
 const HAIR = { hair: hex('#e0553a'), deep: hex('#a93628'), tip: hex('#ffc24f'), light: hex('#f0714c') };
 const RED = hex('#c23a2c'), CREAM = hex('#efe2c8'), MUSTARD = hex('#c98a2e'), BROWN = hex('#6a4029'), DARK = hex('#3c251b'), BRASS = hex('#dda945'), TEAL = hex('#2f7f7c'), GEM = hex('#ff9a3c');
@@ -37,7 +37,7 @@ function addHair(m) {
   ]);
   wear.sideLocks(m, HAIR, 1.5, 0.018);
   // Goggles pushed up on the forehead
-  for (const s of [1, -1]) { const c = scalp(s * 17, 52, 0.043), o = norm(sub(c, CROWN)); wear.gem(m, c, [0.023, 0.021, 0.017], BRASS, rigid, MAT.METAL, 0.005); wear.gem(m, add(c, o, 0.011), [0.0175, 0.016, 0.013], GEM, rigid, MAT.GEM, 0.004); }
+  for (const s of [1, -1]) { const c = scalp(s * 17, 52, 0.043), o = norm(sub(c, CROWN)); wear.gem(m, c, [0.023, 0.021, 0.017], BRASS, rigid, MAT.METAL, 0.005); wear.gem(m, add(c, o, 0.0085), [0.0165, 0.015, 0.013], hex('#4fc9c4'), rigid, MAT.GEM, 0.004); }
   // Bandana, knotted at the back
   m.sheet({ nu: 44, vs: [0, 0.12, 0.1201, 0.4, 0.88, 0.8801, 1], closed: true, thick: 0.003, w: rigid, ref: CROWN, color: (u, v) => (v <= 0.12 || v > 0.88 ? BRASS : TEAL), f: (u, v) => { const az = u * 360 - 180, a = Math.abs(az); return scalp(az, lerp(63, 43, v) - 34 * smooth(60, 170, a) - 4 * smooth(100, 180, a), 0.036 - 0.004 * Math.cos(v * Math.PI * 2) - 0.006 * smooth(70, 120, a)); } });
   const at = scalp(180, 14, 0.036); wear.gem(m, at, [0.015, 0.013, 0.012], TEAL, rigid, MAT.CLOTH, 0.004);
@@ -45,6 +45,7 @@ function addHair(m) {
 }
 
 function addClothes(m) {
+  wear.yoke(m, RED, 0.022);
   wear.blouse(m, CREAM, 1.0); trousers(m, MUSTARD, { low: 0.36, off: 0.034, high: 1.0 });
   // Wrapped top and a short jacket that will never close
   wear.bodice(m, { main: BROWN, trim: BRASS, inner: BROWN }, t => 1.285 + 0.02 * smooth(10, 70, t) + 0.05 * smooth(110, 160, t), { panel: 0, off: 0.009 });
@@ -68,6 +69,11 @@ function addClothes(m) {
     wear.legband(m, s, RED, 0.415, 0.375, 0.034, MAT.CLOTH);
   }
   addHands(m, DARK, MAT.LEATHER, 0.003);
+  // Riveted apron plates, brass on the shins, a red scarf around one thigh
+  const over = { hem: a => 0.72 + 0.02 * Math.cos(a * 2), flare: 0.115, off: 0.056, pleats: 6, fold: 0.03 }, fine = { metal: BRASS, gem: GEM };
+  wear.petals(m, rig, { main: RED, trim: BRASS, lining: DARK }, over, [[0.75, 0.25, 0.25], [-0.75, 0.25, 0.25]], { sharp: 2.4, rim: 0.08 });
+  wear.hemwork(m, rig, over, [0], fine, { size: 0.032, at: 0.58 }); wear.chestwork(m, BRASS, { x: 0.03, y: 1.13, off: 0.014 });
+  for (const s of [1, -1]) { wear.greave(m, s, { ...fine, main: RED }, { top: 0.33, low: 0.16, off: 0.012 }); wear.earring(m, s, BRASS, TEAL, 0.022); }
 }
 
 export const sheath = { bone: 'chest', at: [-0.13, 1.42, -0.19], dir: norm([0.5, -0.86, -0.03]), front: [0, 0, -1] };

@@ -7,7 +7,7 @@ import { CROWN, Rig, rigid, scalp } from './wardrobe.js';
 
 export const look = {
   skin: '#f7ddd0', blush: '#f3a0a4', eye: '#3a6fd0', eyeLight: '#a6ecf7', eyeDark: '#16285f', lash: '#1d2348', crease: '#a8708aaa',
-  brow: '#33508c', lip: '#e58a94', mouth: '#97485c',
+  brow: '#33508c', lip: '#e58a94', mouth: '#97485c', tilt: -0.05, eyeH: 1.05, smile: 0.9, mouthW: 0.92,
 };
 const HAIR = { hair: hex('#35589c'), deep: hex('#243d78'), tip: hex('#a9ecec'), light: hex('#4a75b8') };
 const WHITE = hex('#e9e9ea'), SHADE = hex('#c5cfdd'), NAVY = hex('#2a3f78'), AQUA = hex('#63c0cc'), SILVER = hex('#cfd9e6'), PEARL = hex('#f4efee'), GEM = hex('#66e4ff');
@@ -56,6 +56,11 @@ function addClothes(m) {
     wear.tights(m, s, WHITE); wear.shoe(m, s, { main: NAVY, sole: SILVER }); wear.legband(m, s, SILVER, 0.135, 0.118, 0.007, MAT.METAL);
   }
   addHands(m, hex(look.skin), MAT.SKIN);
+  // Waves of thin cloth from the waist, silver foam above the hem
+  const over = { hem: a => 0.34 - 0.13 * (0.5 - 0.5 * Math.cos(a)) + 0.012 * Math.cos(a * 8), flare: 0.215, off: 0.014, pleats: 16, fold: 0.06 }, fine = { metal: SILVER, gem: GEM };
+  wear.petals(m, rig, { main: AQUA, trim: SILVER, lining: WHITE }, over, [[0.85, 0.36, 0.3], [-0.85, 0.36, 0.3], [1.6, 0.36, 0.38], [-1.6, 0.36, 0.38], [2.4, 0.36, 0.32], [-2.4, 0.36, 0.32], [Math.PI, 0.32, 0.4]], { sharp: 1.4, rim: 0.06 });
+  wear.hemwork(m, rig, over, [0.6, -0.6, 1.25, -1.25, 1.95, -1.95, 2.7, -2.7], { metal: AQUA, gem: GEM }, { size: 0.034, at: 0.76 }); wear.chestwork(m, SILVER, { x: 0.036, y: 1.12 });
+  for (const s of [1, -1]) wear.earring(m, s, SILVER, fine.gem, 0.026);
 }
 
 export const sheath = { bone: 'hips', at: [-0.2, 0.93, 0.0], dir: norm([-0.12, 1, -0.05]), front: norm([-1, 0, 0.15]) };

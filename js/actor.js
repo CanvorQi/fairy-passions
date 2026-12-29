@@ -92,6 +92,7 @@ for (const [n, s] of [['L', 1], ['R', -1]]) {
   };
 }
 const ANKLE = 0.085;
+const GIVE = 0.22; // share of a spring's swing that shows on the body; the rest is held by muscle
 
 // Middle joint of a two-part limb reaching from a to c, bending towards `pole`
 function middle(a, c, l1, l2, pole) {
@@ -103,12 +104,14 @@ function middle(a, c, l1, l2, pole) {
 }
 
 export class Actor {
-  constructor(chains, count) {
-    this.chains = chains; this.count = count;
+  // soft: springy parts of the body (soft.js), the last joints; flex: how strongly the body gives, 0 is stiff
+  constructor(chains, count, soft = []) {
+    this.chains = chains; this.count = count; this.soft = soft; this.flex = soft.length ? 1 : 0; this.follow = null; this.hung = []; this.moved = {};
     this.pos = Array.from({ length: count }, () => [0, 0, 0]);
     this.rot = Array.from({ length: count }, () => [0, 0, 0, 1]);
     this.rest = [...J];
     for (const c of chains) c.points.slice(0, -1).forEach((p, i) => { this.rest[c.first + i] = p; });
+    soft.forEach((p, i) => { this.rest[count - soft.length + i] = p.at; });
     this.palette = new Float32Array(count * 12);
     this.pose = pose({}); this.weights = { idle: 1 };
     this.t = 0; this.phase = 0; this.climb = 0; this.stroke = 0; this.still = 0; this.tilt = 0; this.lean = 0; this.lastYaw = 0;
@@ -118,7 +121,10 @@ export class Actor {
   // s: { x, y, z, yaw, mode, speed, vy, climbing: [up, side], slope, ground(x, z) }
   update(dt, s) {
     this.t += dt;
+    const stepped = this.phase;
     this.phase = (this.phase + dt * s.speed / lerp(1.17, lerp(2.4, 3.9, smooth(5.2, 7.4, s.speed)), smooth(2, 4.2, s.speed))) % 1;
+    // A foot lands at the start (left) and in the middle (right) of each round
+    this.footfall = s.mode === 'ground' && s.speed > 0.3 ? (this.phase < stepped ? 'L' : stepped < 0.5 && this.phase >= 0.5 ? 'R' : '') : '';
     const [cu, cs] = s.climbing || [0, 0];
     this.climb = (this.climb + dt * (cu * 0.95 || Math.abs(cs) * 0.9) + 1) % 1;
     this.stroke = (this.stroke + dt * (0.35 + s.speed * 0.22)) % 1;
@@ -156,13 +162,54 @@ export class Actor {
     if (act?.pitch) { P.cr += act.pitch * 0.7; P.oL += act.pitch * 0.3; } // aiming up or down
     P.ry = act ? this.clipPose[KEYS.indexOf('ry')] : 0;
     this.grip = P.gR; this.pull = P.pull;
+    this.sway(dt, s, P);
     this.skeleton(dt, s, P);
+    this.give(dt, s.speed);
     this.springs(dt);
     this.fill();
 
     this.blink -= dt;
     if (this.blink < -0.16) this.blink = 1.6 + Math.random() * 3.6;
     this.face = this.blink > 0 ? 0 : this.blink > -0.04 || this.blink < -0.12 ? 1 : 2;
+  }
+
+  // The upper body, head and arms trail behind when she turns, starts or stops, then swing back
+  sway(dt, s, P) {
+    if (!dt || !this.flex) return;
+    if (!this.sim || !this.follow) this.follow = { yaw: s.yaw, spin: 0, last: s.yaw, go: s.speed, push: 0 };
+    const f = this.follow, n = Math.ceil(dt * 120), h = dt / n, by = wrapAngle(s.yaw - f.last), rate = by / dt, soft = (v, max) => max * Math.tanh(v / max);
+    f.yaw = f.last + wrapAngle(f.yaw - f.last);
+    for (let i = 1; i <= n; i++) {
+      f.spin += ((f.last + by * i / n - f.yaw) * 170 + (rate - f.spin) * 9) * h; f.yaw += f.spin * h;
+      f.push += ((s.speed - f.go) * 120 - f.push * 9) * h; f.go += f.push * h;
+    }
+    const free = this.flex * (1 - this.acting * 0.8), lag = soft((f.yaw - f.last - by) * 1.6, 0.4) * free, back = soft((s.speed - f.go) * 0.05, 0.12) * free, out = Math.min(0.16, Math.abs(f.spin) * 0.03) * free;
+    f.last = s.yaw;
+    P.sw += lag * 0.3; P.cw += lag * 0.35; P.nw += lag * 0.3; P.sp -= back * 0.5; P.cp -= back * 0.6; P.np += back * 0.5;
+    P.fL -= lag * 0.5; P.fR += lag * 0.5; P.oL += out; P.oR += out;
+  }
+
+  // Soft parts of the body: a weight on a spring, held by its bone. Footfalls shake it, mostly on their own side
+  give(dt, speed) {
+    const { soft, pos, rot } = this, first = this.count - soft.length;
+    if (!this.sim) this.hung = [];
+    soft.forEach((p, i) => {
+      const b = B[p.parent], at = add(pos[b], qrot(rot[b], sub(p.at, J[b])));
+      let w = this.hung[i];
+      if (!w || len(sub(at, w.last)) > 0.8) w = this.hung[i] = { x: at, v: [0, 0, 0], last: at };
+      if (this.footfall) w.v = add(w.v, add([0, -1, 0], qrot(rot[b], [Math.sign(p.at[0]), 0, 0]), p.aside || 0), p.step * lerp(0.13, 0.3, smooth(1.4, 4.5, speed)) * (/[LR]$/.test(p.name) && !p.name.endsWith(this.footfall) ? 0.55 : 1));
+      if (dt) {
+        const n = Math.ceil(dt * 120), h = dt / n, o = TAU * p.hz, go = scale(sub(at, w.last), 1 / dt);
+        for (let j = 1; j <= n; j++) {
+          const to = add(w.last, go, h * (j - 1)); // where the bone was when this step began, or the part would run ahead of it
+          w.v = add(add(w.v, sub(to, w.x), o * o * h), sub(go, w.v), 2 * p.damp * o * h); w.x = add(w.x, w.v, h);
+        }
+        w.last = at;
+      }
+      const off = sub(w.x, at), l = len(off);
+      const move = scale(off, l > 1e-7 ? p.limit * Math.tanh(l * GIVE / p.limit) / l * this.flex : 0), arm = qrot(rot[b], scale(p.root, -1));
+      this.moved[p.name] = move; pos[first + i] = add(at, move); rot[first + i] = qmul(qfromTo(norm(arm), norm(add(arm, move))), rot[b]);
+    });
   }
 
   skeleton(dt, s, P) {
@@ -236,33 +283,44 @@ export class Actor {
     const at = (b, p) => add(pos[B[b]], qrot(rot[B[b]], sub(p, J[B[b]])));
     const legs = ['L', 'R'].flatMap(n => [[pos[B['thigh' + n]], pos[B['shin' + n]], 0.1, 0.074], [pos[B['shin' + n]], pos[B['foot' + n]], 0.074, 0.055]]);
     const trunk = [[at('chest', [0, 1.36, -0.015]), at('spine', [0, 1.12, -0.005]), 0.108, 0.1], [at('spine', [0, 1.1, -0.005]), at('hips', [0, 0.93, -0.03]), 0.1, 0.135], [at('chest', [0.13, 1.375, -0.01]), at('chest', [-0.13, 1.375, -0.01]), 0.072, 0.072]];
+    // How far each thigh is raised; skirts are lifted with it instead of being pierced
+    const hips = qconj(rot[0]), raised = ['L', 'R'].map(n => { const i = B['thigh' + n], d = qrot(hips, norm(sub(pos[B['shin' + n]], pos[i]))); return clamp(Math.atan2(d[2], -d[1]), 0, 1.7); });
     this.carry = Math.min(this.carry + dt, 0.05);
     const h = 1 / 90;
     let steps = 0;
     while (this.carry >= h) { this.carry -= h; steps++; }
     chains.forEach((c, ci) => {
-      const pi = B[c.parent], hits = c.hair ? trunk : legs, pad = c.hair ? 0.016 : 0.012;
+      const pi = B[c.parent], hits = c.hair ? trunk : legs, pad = c.hair ? 0.016 : 0.012, p0 = c.points[0];
+      const cloth = !c.hair && c.parent === 'hips', limit = c.limit || (cloth ? 0.5 : 0), side = smooth(-0.05, 0.05, p0[0]), lift = cloth ? lerp(raised[1], raised[0], side) * smooth(-0.04, 0.085, p0[2]) * 0.7 : 0;
       let prev = pi;
       c.points.slice(0, -1).forEach((p, i) => {
-        const b = c.first + i, P = this.sim[ci][i], from = add(pos[prev], qrot(rot[prev], sub(p, rest[prev]))), dirRest = sub(c.points[i + 1], p), L = len(dirRest), want = qrot(rot[prev], scale(dirRest, 1 / L));
+        const b = c.first + i, P = this.sim[ci][i]; let from = add(pos[prev], qrot(rot[prev], sub(p, rest[prev]))); const dirRest = sub(c.points[i + 1], p), L = len(dirRest), want = qrot(rot[prev], scale(dirRest, 1 / L));
+        // A skirt is carried by the seat below it
+        if (!i && cloth && this.moved.softHipL) { const k = smooth(0.03, -0.07, p[2]) * 0.8; from = add(add(from, this.moved.softHipL, side * k), this.moved.softHipR, (1 - side) * k); }
+        const aim = lift > 0.02 ? qrot(rot[0], qrot(qaxis([1, 0, 0], -lift), norm(dirRest))) : want;
         pos[b] = from;
+        // The joint above glides through the frame step by step. If it jumped, slow frames would fling hair and skirts about
+        const past = P.from || from, gone = sub(from, past);
+        if (!steps) P.shown = add(P.now, gone);
         for (let k = 0; k < steps; k++) {
+          const behind = scale(gone, (k + 1) / steps - 1), from = add(past, gone, (k + 1) / steps);
           const breeze = sin(this.t * 1.7 + ci * 0.8 + i * 0.6) * 0.35 + 0.25, v = sub(P.now, P.was), damp = 1 - c.drag * 0.45;
-          let n = add(add(P.now, v, damp), want, c.stiff * h * 0.55 * L * 5);
+          let n = add(add(P.now, v, damp), aim, c.stiff * h * 0.55 * L * 5);
           n = add(n, [breeze * 0.35, -c.gravity * 1.6, breeze * -0.25], h * h * 5);
           n = add(from, norm(sub(n, from)), L);
           for (const [a, e, ra, re] of hits) {
-            const ab = sub(e, a), t = clamp(dot(sub(n, a), ab) / dot(ab, ab)), q = add(a, ab, t), o = sub(n, q), r = lerp(ra, re, t) + pad, l = len(o);
+            const ab = sub(e, a), a2 = add(a, behind), t = clamp(dot(sub(n, a2), ab) / dot(ab, ab)), q = add(a2, ab, t), o = sub(n, q), r = lerp(ra, re, t) + pad, l = len(o);
             if (l < r) n = add(q, o, r / (l || 1));
           }
           n = add(from, norm(sub(n, from)), L);
-          if (c.limit) { // broad hair bends only so far at each joint, or it would swing like a board
+          if (limit) { // broad hair bends only so far at each joint, or it would swing like a board
             const d = norm(sub(n, from)), k = dot(d, want);
-            if (k < cos(c.limit)) n = add(from, add(scale(want, cos(c.limit)), norm(sub(d, scale(want, k))), sin(c.limit)), L);
+            if (k < cos(limit)) n = add(from, add(scale(want, cos(limit)), norm(sub(d, scale(want, k))), sin(limit)), L);
           }
           P.was = P.now; P.now = n;
         }
-        const d = norm(sub(P.now, from));
+        if (steps) { P.from = from; P.shown = P.now; }
+        const d = norm(sub(P.shown, from));
         rot[b] = qmul(qfromTo(want, d), rot[prev]);
         prev = b;
       });

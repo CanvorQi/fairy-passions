@@ -194,7 +194,7 @@ void main() {
   // Skinned characters with cel shading. Materials: 0 skin 1 cloth 2 hair 3 metal 4 face 5 gem 6 leather
   actor: [HEAD + `
 layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNor; layout(location=2) in vec2 aUv; layout(location=3) in vec4 aCol; layout(location=4) in vec4 aB; layout(location=5) in vec4 aW;
-uniform mat4 uView; uniform vec4 uBones[192]; uniform vec3 uCam; uniform float uLine;
+uniform mat4 uView; uniform vec4 uBones[228]; uniform vec3 uCam; uniform float uLine;
 out vec3 vP, vN, vC, vR; out vec2 vUv; flat out float vM;
 void main() {
   ivec4 b = ivec4(aB + 0.5) * 3;
@@ -204,7 +204,7 @@ void main() {
   vec4 p = vec4(aPos, 1.0); vP = vec3(dot(x, p), dot(y, p), dot(z, p)); vN = normalize(vec3(dot(x.xyz, aNor), dot(y.xyz, aNor), dot(z.xyz, aNor)));
   vC = aCol.rgb; vUv = aUv; vM = aCol.a; vR = aPos;
 #ifdef LINE
-  float d = distance(vP, uCam), w = min(0.0004 + d * 0.0006, 0.0065) * uLine; if (vM > 1.5 && vM < 2.5) w *= 0.25 + 0.75 * (1.0 - vUv.y);
+  float d = distance(vP, uCam), w = min(0.0004 + d * 0.0006, 0.0065) * uLine * (vM == 4.0 ? 0.75 : 0.9); if (vM > 1.5 && vM < 2.5) w *= 0.25 + 0.75 * (1.0 - vUv.y);
   vP += vN * w;
 #endif
   gl_Position = uView * vec4(vP, 1.0);
@@ -218,36 +218,53 @@ void main() {
   o = vec4(1);
 #elif defined(LINE)
   vec3 c = lin(vC); float g = dot(c, vec3(0.33));
-  c = mix(vec3(g), c, 1.35) * (vM == 4.0 || vM == 0.0 ? vec3(0.42, 0.2, 0.17) : vec3(0.2, 0.17, 0.22));
+  c = mix(vec3(g), c, 1.5) * (vM == 4.0 || vM == 0.0 ? vec3(0.46, 0.2, 0.16) : vM == 2.0 ? vec3(0.26, 0.17, 0.24) : vec3(0.2, 0.17, 0.24));
   o = vec4(fog(max(c, 0.0) * (uSunCol * 0.5 + uSkyCol), vP), 1.0);
 #else
   vec3 v = normalize(uEye - vP), n = dot(vN, vN) > 1e-4 ? normalize(vN) : v, c = vC; // normals cancel out on the rim of thin cloth
-  bool face = vM == 4.0, skin = vM < 0.5 || face, hair = vM == 2.0;
+  bool face = vM == 4.0, skin = vM < 0.5 || face, hair = vM == 2.0, cloth = vM == 1.0; float eye = distance(vP, uEye);
   float sh = uStudio > 0.5 ? 1.0 : shadowAt(vP + uSun * 0.5) * cloudShade(vP);
   vec4 t = vec4(0);
   if (face && vR.z > 0.0) { vec2 u = vec2(vR.x, 1.605 - vR.y) / 0.2 + 0.5; t = texture(uFace, vec3(u, uExpr)); c = pow(lin(c) * (1.0 - t.a) + pow(t.rgb / max(t.a, 0.001), vec3(2.2)) * t.a, vec3(1.0 / 2.2)); }
   c = lin(c);
-  float d = dot(n, uSun);
+  float d = dot(n, uSun), grey = dot(c, vec3(0.3, 0.55, 0.15));
+  if (cloth && vR.y < 1.46) { // a woven lattice with small blossoms, seen from close by
+    float a = atan(vR.x, vR.z), near = 1.0 - smoothstep(2.6, 7.0, eye); vec2 q = vec2(a * 3.8197, vR.y * 26.0); q = vec2(q.x + q.y, q.x - q.y) * 0.5; vec2 g = abs(fract(q) - 0.5); vec2 m = fract(q + 0.5) - 0.5;
+    float r = length(m), petal = 0.17 + 0.07 * cos(4.0 * atan(m.y, m.x)), w = 0.012 + 0.012 * eye;
+    float weave = max(smoothstep(0.03 + w, 0.012, min(g.x, g.y)) * 0.65, smoothstep(petal + w, petal - w, r));
+    c *= 1.0 + weave * near * mix(0.42, -0.1, smoothstep(0.05, 0.55, grey));
+  }
+  if (cloth || vM == 6.0) c *= mix(vec3(0.8, 0.8, 0.9), vec3(1.05), smoothstep(0.15, 1.25, vR.y)); // garments darken softly towards the ground
   if (hair) d += (texture(uNoise, vec2(vUv.x * 0.3 + vR.x * 1.7, vR.y * 0.35)).g - 0.5) * 0.25;
-  float lit = (face ? smoothstep(-0.16, 0.06, d) : skin ? smoothstep(-0.02, 0.16, d) : smoothstep(0.02, 0.11, d)) * sh;
+  // Two bands: a crisp edge into the shadow, and a wide soft one between half tone and full light
+  float lit = (face ? smoothstep(-0.14, 0.02, d) : skin ? smoothstep(-0.03, 0.09, d) : smoothstep(0.02, 0.075, d)) * sh, full = smoothstep(0.12, 0.62, d) * lit;
   // The fringe and the chin cast a painted shadow
-  if (face) { float brow = smoothstep(1.632, 1.655, vR.y + abs(vR.x) * 0.1); lit *= 1.0 - brow * 0.75; }
-  if (vM < 0.5 && vR.y > 1.4) lit *= smoothstep(1.475, 1.452, vR.y);
-  vec3 tint = skin ? vec3(0.93, 0.66, 0.62) : hair ? vec3(0.72, 0.5, 0.58) : vec3(0.66, 0.64, 0.82);
+  float under = 0.0;
+  if (face) { under = smoothstep(1.632, 1.65, vR.y + abs(vR.x) * 0.1); lit *= 1.0 - under * 0.8; }
+  if (vM < 0.5 && vR.y > 1.4) lit *= smoothstep(1.482, 1.465, vR.y + vR.z * 0.12);
+  vec3 tint = skin ? vec3(0.95, 0.66, 0.62) : hair ? vec3(0.7, 0.5, 0.62) : vec3(0.62, 0.6, 0.82);
   vec3 key = uSunCol * 0.53 + uSkyCol * 0.5, dim = (uSunCol * 0.27 + uSkyCol * 0.62) * tint;
-  vec3 col = c * mix(dim, key, lit);
+  vec3 deep = c * mix(vec3(1.0), c / max(grey, 0.02), skin ? 0.25 : 0.18); // shadows keep their colour instead of turning grey
+  vec3 col = mix(deep * dim, c * key * mix(skin ? 0.95 : 0.86, 1.05, face ? 1.0 : full), lit);
+  if (skin) col += c * vec3(0.24, 0.05, 0.03) * key * smoothstep(0.0, 0.35, lit) * smoothstep(1.0, 0.65, lit) * (1.0 - under); // light glows red at the edge of a shadow
+  if (skin && !face) col += c * key * 0.1 * smoothstep(0.55, 0.9, dot(n, normalize(uSun + v)));
+  if (!skin && !hair) col *= 1.0 - 0.16 * smoothstep(0.2, -0.75, n.y); // folds that look down
   vec3 h = normalize(uSun + v); float nh = max(dot(n, h), 0.0);
   if (hair) { // a broken ring of light around the crown, fading down the length
-    vec3 up = uHeadUp; float ring = dot(normalize(n - up * dot(n, up) * 0.15), normalize(v + up * 0.55)), jag = texture(uNoise, vec2(vUv.x * 0.7 + vR.x * 3.1, vR.z * 2.3)).b;
-    col += c * key * smoothstep(0.93, 0.965, ring + (jag - 0.5) * 0.06) * (0.35 + 0.5 * lit) * smoothstep(1.2, 1.6, vR.y);
-    col *= 0.9 + 0.2 * texture(uNoise, vec2(vUv.x * 1.3 + vR.x * 5.0, vUv.y * 0.12)).b;
+    float strand = texture(uNoise, vec2(vUv.x * 1.1 + vR.x * 4.0, vUv.y * 0.1)).b, fine = texture(uNoise, vec2(vUv.x * 3.1 + vR.x * 9.0 + vR.z * 5.0, vUv.y * 0.07)).g;
+    vec3 up = uHeadUp; float ring = dot(normalize(n - up * dot(n, up) * 0.15), normalize(v + up * 0.55)), jag = texture(uNoise, vec2(vUv.x * 0.7 + vR.x * 3.1, vR.z * 2.3)).b, on = smoothstep(1.2, 1.6, vR.y) * (0.35 + 0.65 * lit);
+    col *= mix(0.8, 1.04, smoothstep(0.0, 0.3, abs(vUv.x - 0.5) + 0.12 + strand * 0.3)); // each clump is darker along its seam
+    col *= 0.82 + 0.36 * smoothstep(0.32, 0.68, mix(strand, fine, 0.4));
+    float edge = ring + (jag - 0.5) * 0.1 + (fine - 0.5) * 0.06;
+    col += mix(c, vec3(1.0), 0.16) * key * (smoothstep(0.945, 0.965, edge) * 0.42 + smoothstep(0.895, 0.945, edge) * 0.2) * on;
+    col += c * key * 0.35 * smoothstep(0.9, 0.97, nh + (fine - 0.5) * 0.12) * lit;
   }
-  if (vM == 3.0) { float m = dot(n, normalize(v + vec3(0.2, 0.7, 0.1))); col = c * key * (0.42 + 0.75 * smoothstep(0.55, 0.62, m) + 0.4 * smoothstep(0.86, 0.9, m)) + key * smoothstep(0.975, 0.985, m) * 0.5; }
-  if (vM == 5.0) col = c * (0.75 + 1.6 * pow(max(dot(n, v), 0.0), 2.0)) + smoothstep(0.93, 0.95, dot(n, normalize(v + vec3(0.3, 0.6, 0.0)))) * 0.8;
-  if (vM == 6.0) col += key * smoothstep(0.86, 0.95, nh) * 0.07 * lit;
-  if (vM == 1.0) col += c * key * 0.1 * smoothstep(0.4, 0.8, nh) * lit;
+  if (vM == 3.0) { float m = dot(n, normalize(v + vec3(0.2, 0.7, 0.1))), w = dot(n, normalize(v + vec3(-0.9, -0.1, 0.2))); col = c * key * (0.34 + 0.62 * smoothstep(0.5, 0.6, m) + 0.5 * smoothstep(0.84, 0.89, m)) + deep * key * 0.3 * smoothstep(0.72, 0.8, w) + key * smoothstep(0.965, 0.98, m) * 0.6; }
+  if (vM == 5.0) { float f = max(dot(n, v), 0.0); col = c * (0.5 + 1.5 * f * f) + c * 0.8 * smoothstep(0.55, 0.6, dot(n, normalize(v - vec3(0.25, 0.65, 0.0)))) + smoothstep(0.93, 0.95, dot(n, normalize(v + vec3(0.3, 0.6, 0.0)))) * 0.9; }
+  if (vM == 6.0) col += mix(c, vec3(0.6), 0.3) * key * (smoothstep(0.8, 0.86, nh) * 0.14 + smoothstep(0.95, 0.97, nh) * 0.2) * lit;
+  if (cloth) col += c * key * 0.12 * smoothstep(0.4, 0.85, nh) * lit;
   float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * (face ? 0.35 : 1.0);
-  col += (uSunCol * 0.4 * c + uSkyCol * 0.08) * smoothstep(0.32, 0.5, rim) * (0.3 + 0.7 * smoothstep(-0.4, 0.4, d)) * sh;
+  col += (uSunCol * 0.45 * c + uSkyCol * 0.1) * smoothstep(0.3, 0.42, rim) * (0.3 + 0.7 * smoothstep(-0.4, 0.4, d)) * sh;
   col = mix(col, uGlow.rgb, uGlow.a * (0.35 + 0.65 * smoothstep(0.1, 0.6, rim)));
   col += vec3(0.5, 2.0, 1.5) * smoothstep(0.07, 0.0, burnt);
   o = vec4(fog(col, vP), 1.0);

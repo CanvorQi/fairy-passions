@@ -1,13 +1,10 @@
-// Everything is synthesised: wind, water, footsteps, chimes and a wandering harp and flute piece.
+// Everything is synthesised: wind, water, footsteps, chimes and the music written down in music.js.
+import { TRACKS } from './music.js';
 
 const midi = n => 440 * 2 ** ((n - 69) / 12);
-// Eight bars of eighths in D major, original: broken harp chords, low strings and a sparse flute (0 = rest)
-const CHORDS = [[50, 57, 62, 66, 69], [47, 54, 59, 62, 66], [43, 50, 59, 62, 67], [45, 52, 57, 61, 64], [50, 57, 62, 66, 69], [42, 49, 57, 61, 66], [43, 50, 59, 62, 69], [45, 52, 59, 62, 64]];
-const HARP = [0, 1, 2, 3, 4, 3, 2, 1];
-const FLUTE = [[78, 0, 0, 81, 0, 0, 83, 0], [81, 0, 78, 0, 74, 0, 0, 0], [76, 0, 0, 79, 0, 78, 76, 0], [73, 0, 0, 0, 76, 0, 0, 0], [78, 0, 0, 81, 0, 86, 85, 0], [81, 0, 0, 78, 0, 0, 0, 0], [83, 0, 81, 0, 79, 0, 78, 0], [76, 0, 0, 0, 0, 0, 0, 0]];
 
 export class Audio {
-  constructor() { this.ctx = null; this.fight = 0; this.boss = 0; this.muted = false; this.levels = [0.6, 0.8]; }
+  constructor() { this.ctx = null; this.fight = 0; this.boss = 0; this.muted = false; this.piece = 'island'; this.levels = [0.6, 0.8]; }
 
   // Browsers only allow sound after a user gesture
   unlock() {
@@ -28,7 +25,7 @@ export class Audio {
     this.noiseBuf = buf;
     const loop = (type, f, q) => { const s = c.createBufferSource(), g = this.gain(0), n = this.filter(type, f, q); s.buffer = buf; s.loop = true; s.connect(n).connect(g).connect(this.master); s.start(); return { g: g.gain, f: n.frequency }; };
     this.wind = loop('bandpass', 420, 0.7); this.sea = loop('lowpass', 520, 0.4);
-    this.step = 0; this.next = c.currentTime + 0.4;
+    this.play(this.piece, 0.4);
   }
 
   gain(v) { const g = this.ctx.createGain(); g.gain.value = v; return g; }
@@ -49,33 +46,56 @@ export class Audio {
     if (playing) this.sequence();
   }
 
+  // Each piece has its own bus, so the old one fades out under the new one
+  play(name, pause) {
+    const c = this.ctx, t = c.currentTime, old = this.bus;
+    if (old) { old.gain.cancelScheduledValues(t); old.gain.setValueAtTime(old.gain.value, t); old.gain.setTargetAtTime(0, t, pause * 0.5); setTimeout(() => old.disconnect(), 9000); }
+    this.bus = this.gain(0); this.bus.connect(this.music); this.bus.gain.setTargetAtTime(1, t + pause, 0.25);
+    this.piece = name; this.step = 0; this.since = t; this.next = t + pause;
+  }
+  // The piece that fits what is going on. Fights cut in at once, everything else takes its time
+  suit(name) {
+    if (!this.ctx) { this.piece = name; return; }
+    const now = this.ctx.currentTime, hurry = name === 'battle';
+    if (name === this.piece) { this.other = null; return; }
+    if (this.other !== name) { this.other = name; this.asked = now; }
+    if (now - this.asked > (hurry ? 0.2 : 2.5) && (hurry || now - this.since > 8)) { this.other = null; this.play(name, hurry ? 0.35 : 1.6); }
+  }
+
   sequence() {
-    const c = this.ctx, len = 60 / 76 / 2;
+    const c = this.ctx, T = TRACKS[this.piece], len = 30 / T.tempo;
     if (this.next < c.currentTime) this.next = c.currentTime + 0.05; // tab was asleep
     while (this.next < c.currentTime + 0.15) {
-      const s = this.step++, bar = (s >> 3) % 8, i = s % 8, part = (s >> 6) % 3, t = this.next + Math.random() * 0.012, chord = CHORDS[bar];
+      const s = this.step++, bar = Math.floor(s / T.bar), i = s % T.bar, round = Math.floor(bar / T.chords.length) % T.of, t = this.next + Math.random() * 0.012, chord = T.chords[bar % T.chords.length], [type, vol, ring, cut] = T.pluck;
       this.next += len;
       if (!this.levels[0]) continue;
-      this.note('triangle', midi(chord[HARP[i]] + (part === 2 && i % 2 ? 12 : 0)), t, 1.7, i ? 0.075 : 0.12, 2200);
-      if (i === 0) for (const n of [chord[0], chord[2], chord[3]]) this.pad(midi(n), t, len * 8.6, 0.022);
-      if (this.fight > 0.05) { // drums and a low pulse while enemies are near
+      if (T.arp[i] >= 0) this.note(type, midi(chord[T.arp[i]] + (round === 2 && i % 2 ? 12 : 0)), t, ring, i ? vol : vol * 1.6, cut);
+      if (i === 0) for (const n of [chord[0], chord[2], chord[3]]) this.pad(midi(n), t, len * T.bar * 1.07, T.strings);
+      if (T.skip && (i === 2 || i === 4)) this.burst(t, 0.05, 0.035, 'highpass', 5200, this.bus); // a brush on the drum
+      if (T.bells && i === 0 && bar % 2 === 0) for (const [k, v] of [[12, 0.05], [24, 0.024], [31, 0.012]]) this.note('sine', midi(chord[2] + k), t, 4.5, v, 6000);
+      if (T.drums) { // a gallop that thickens from round to round
+        if (i === 0 || i === 3 || i === 6) { this.burst(t, 0.2, i ? 0.3 : 0.46, 'lowpass', i ? 150 : 110, this.bus); this.note('sine', i ? 74 : 58, t, 0.22, 0.24, 400); }
+        if (i === 4) this.burst(t, 0.13, 0.16, 'bandpass', 1700, this.bus);
+        this.burst(t, 0.04, i % 2 ? 0.028 : 0.05, 'highpass', 7000, this.bus); this.note('sawtooth', midi(chord[0]), t, 0.2, 0.085, 520);
+        if (round > 1 && bar % 4 === 3 && i > 3) this.burst(t + len / 2, 0.1, 0.2, 'lowpass', 260, this.bus);
+      } else if (this.fight > 0.05) { // drums and a low pulse while enemies are near
         const v = this.fight;
-        if (i % 4 === 0 || i === 3 || i === 6) { this.burst(t, 0.22, 0.5 * v, 'lowpass', i % 4 ? 170 : 110, this.music); this.note('sine', i % 4 ? 82 : 62, t, 0.24, 0.3 * v, 400); }
-        this.burst(t + len / 2, 0.05, 0.05 * v, 'highpass', 6000, this.music); this.note('sawtooth', midi(chord[0] - 12), t, 0.24, 0.1 * v, 480);
+        if (i % 4 === 0 || i === 3 || i === 6) { this.burst(t, 0.22, 0.5 * v, 'lowpass', i % 4 ? 170 : 110, this.bus); this.note('sine', i % 4 ? 82 : 62, t, 0.24, 0.3 * v, 400); }
       }
       if (this.boss > 0.05) { // low brass, a choir and drums that do not rest
-        const v = this.boss, low = chord[0] - 12 - (bar % 2);
-        this.note('sawtooth', midi(low + (i % 4 === 2 ? 3 : 0)), t, 0.3, 0.16 * v, 620); if (i % 2 === 0) this.burst(t, 0.3, 0.42 * v, 'lowpass', 95, this.music); if (i === 7) this.burst(t + len / 2, 0.16, 0.3 * v, 'lowpass', 210, this.music);
-        if (i === 0) for (const n of [low + 24, low + 27, low + 31]) this.pad(midi(n), t, len * 8, 0.03 * v, 'sawtooth', 0.35);
+        const v = this.boss, low = chord[0] - (chord[0] > 42 ? 12 : 0) - (bar % 2);
+        this.note('sawtooth', midi(low + (i % 4 === 2 ? 3 : 0)), t, 0.3, 0.13 * v, 620); if (i % 2 === 0) this.burst(t, 0.3, 0.32 * v, 'lowpass', 95, this.bus); if (i === 7) this.burst(t + len / 2, 0.16, 0.3 * v, 'lowpass', 210, this.bus);
+        if (i === 0) for (const n of [chord[1] + 12, chord[3], chord[4]]) this.pad(midi(n), t, len * T.bar, 0.026 * v, 'sawtooth', 0.3);
       }
-      if (part && FLUTE[bar][i]) this.pad(midi(FLUTE[bar][i]), t, len * 2.7, 0.052, 'sine', 0.07);
+      const n = T.tune[bar % T.tune.length][i], [voice, loud, hold] = T.voice;
+      if (n && round >= T.rest) { if (T.box) { this.note('sine', midi(n + 12), t, 1.8, loud, 7000); this.note('sine', midi(n + 24), t, 0.5, loud * 0.35, 9000); } else this.pad(midi(n - (T.drums ? 12 : 0)), t, len * hold, loud, voice, T.drums ? 0.03 : 0.07); }
     }
   }
   pad(f, t, len, vol, type = 'sawtooth', attack = 0.9) {
     const o = this.ctx.createOscillator(), g = this.gain(0), v = this.ctx.createOscillator(), d = this.gain(f * 0.004);
     o.type = type; o.frequency.value = f; v.frequency.value = 4.6; v.connect(d).connect(o.frequency);
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + attack); g.gain.setTargetAtTime(0, t + len * 0.72, len * 0.12);
-    o.connect(this.filter('lowpass', type === 'sine' ? 3000 : 750)).connect(g).connect(this.music);
+    o.connect(this.filter('lowpass', type === 'sine' ? 3000 : type === 'triangle' ? 2400 : attack < 0.1 ? 1500 : 750)).connect(g).connect(this.bus);
     o.start(t); v.start(t); o.stop(t + len * 1.4); v.stop(t + len * 1.4);
   }
 
@@ -85,7 +105,7 @@ export class Audio {
     g.gain.setValueAtTime(0.001, t);
     g.gain.linearRampToValueAtTime(vol, t + 0.012);
     g.gain.exponentialRampToValueAtTime(0.001, t + len);
-    o.connect(this.filter('lowpass', cut)).connect(g).connect(this.music);
+    o.connect(this.filter('lowpass', cut)).connect(g).connect(this.bus);
     o.start(t); o.stop(t + len);
   }
 

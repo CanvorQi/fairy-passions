@@ -7,7 +7,7 @@ import { CROWN, Rig, rigid, scalp } from './wardrobe.js';
 
 export const look = {
   skin: '#f6d3bd', blush: '#f0907e', eye: '#2f9d74', eyeLight: '#a8f0b4', eyeDark: '#123f3c', lash: '#3a1c1e', crease: '#b8685aaa',
-  brow: '#8c3f2c', lip: '#e2766c', mouth: '#9a3f3c',
+  brow: '#8c3f2c', lip: '#e2766c', mouth: '#9a3f3c', arch: 0.0006, smile: 1.3,
 };
 const HAIR = { hair: hex('#b9502f'), deep: hex('#8f3625'), tip: hex('#efa261'), light: hex('#cf6a3c') };
 const IVORY = hex('#ece2d1'), IVORY_DEEP = hex('#d9cbb8'), EMERALD = hex('#1f6e5c'), EMERALD_DEEP = hex('#134a43'), EMERALD_LIGHT = hex('#35937a');
@@ -78,6 +78,12 @@ function addClothes(m) {
     wear.tights(m, s, TIGHTS); wear.boot(m, s, { main: IVORY, trim: GOLD, cuff: EMERALD, sole: LEATHER });
   }
   addHands(m, EMERALD_DEEP, MAT.LEATHER, 0.0012);
+  // Leaf-shaped panels over the pleats, gold scrolls on hem, chest and boots
+  const over = { hem: hem(0.7), flare: 0.135, off: 0.013 }, fine = { metal: GOLD, gem: GEM };
+  wear.petals(m, rig, { main: EMERALD, trim: GOLD, lining: EMERALD_LIGHT }, over, [[0.95, 0.33, 0.24], [-0.95, 0.33, 0.24], [0.42, 0.2, 0.17], [-0.42, 0.2, 0.17]]);
+  wear.hemwork(m, rig, over, [0, 1.45, -1.45], fine, { size: 0.022, at: 0.62 }); wear.chestwork(m, GOLD, { x: 0.046, y: 1.13 });
+  for (const s of [1, -1]) { wear.greave(m, s, { ...fine, main: EMERALD }, { top: 0.36, low: 0.2, off: 0.012 }); wear.earring(m, s, GOLD, GEM); }
+  wear.garter(m, 1, { ...fine, main: EMERALD });
 }
 
 // The scabbard; her sword is a separate mesh that is either in here or in her hand

@@ -2,7 +2,7 @@
 // `rig` holds the springy bones a character has; colours are [r, g, b].
 import { add, clamp, lerp, norm, scale, smooth, sub } from './math.js';
 import { MAT, cone, ellipsoid, reach, smin } from './sculpt.js';
-import { B, BONES, HEAD, W, arm, armDir, leg, shoulder, skull, torso } from './body.js';
+import { B, BONES, HEAD, W, arm, armDir, leg, shoulder, skull, stature, torso } from './body.js';
 
 const { sin, cos, PI } = Math;
 
@@ -96,9 +96,9 @@ export function cap(m, { hair, deep }) {
 // Rounded volume under long hair
 export function volume(m, rig, { hair, deep }, low = 1.05) {
   m.sheet({
-    nu: 22, nv: 22, mat: MAT.HAIR, ref: [0, 1.35, 0.1], thick: 0.02, color: (u, v) => deep.map((c, k) => lerp(c, hair[k], v)),
+    nu: 34, nv: 30, mat: MAT.HAIR, ref: [0, 1.35, 0.1], thick: 0.012, color: (u, v) => deep.map((c, k) => lerp(c, hair[k], v)),
     f: (u, v) => {
-      const a = lerp(-1, 1, u), y = lerp(1.68, low, v), fall = smooth(1.66, 1.46, y), wide = lerp(0.068, 0.09, smooth(1.62, 1.4, y)) * (1 - smooth(1.25, 1.0, y) * 0.45);
+      const a = lerp(-1, 1, u), y = lerp(1.68, low, v), fall = smooth(1.66, 1.46, y), wide = lerp(0.074, 0.094, smooth(1.66, 1.5, y)) * (1 - smooth(1.3, 1.0, y) * 0.5);
       return [sin(a * 1.45) * wide, y + Math.abs(a) * 0.05 * v, lerp(-0.05, -0.022, fall) - cos(a * 1.4) * lerp(0.045, 0.078, smooth(1.69, 1.56, y)) - 0.02 * smooth(1.4, 1.1, y)];
     },
     w: rig.backWeights(),
@@ -109,11 +109,11 @@ export function longHair(m, rig, { hair, light, tip }, layers, { curl = 1, wide 
   let i = 0;
   for (const [count, spread, drop, o, width] of layers) for (let k = 0; k < count; k++, i++) {
     const q = k / (count - 1) * 2 - 1, az = 180 + q * spread / 2, r = sin(i * 12.9) * 0.5 + 0.5, x = sin(q * 1.32) * wide, z = -cos(q * 1.32), wave = sin(i * 2.4) * 0.012 * curl;
-    const len = drop + 0.13 * r + Math.abs(q) * 0.06;
+    const len = drop + 0.13 * r + Math.abs(q) * 0.06, nape = scalp(az, -8, o + 0.004); // falls straight from here, then gathers behind the shoulders
     m.lock([
-      scalp(az, 62, 0.012), scalp(az, 28, o), scalp(az, -8, o + 0.004), [x * 0.105, 1.5, z * 0.104 - 0.022 - o * 0.7],
-      [x * 0.117 + wave, 1.38, z * 0.095 - 0.042 - o * 0.7], [x * 0.12 - wave * 1.6, 1.25, z * 0.075 - 0.066 - o * 0.7], [x * 0.105 + wave * 2, lerp(1.25, len, 0.55), z * 0.06 - 0.088 - o * 0.6], [x * 0.085 - wave * 2, len, z * 0.045 - 0.1 - o * 0.4],
-    ], { width: width * (0.9 + r * 0.3), thick: 0.42, root: r > 0.6 ? light : hair, tip, away: p => [0, Math.min(p[1], CROWN[1]), Math.min(0, p[2] + 0.1)], n: 24, w: rig.backWeights(), sharp: 3.2 });
+      scalp(az, 62, 0.012), scalp(az, 28, o), nape, [nape[0] * 1.02, 1.505, nape[2] * 0.84 - 0.02],
+      [x * 0.121 + wave, 1.38, z * 0.092 - 0.042 - o * 0.7], [x * 0.123 - wave * 1.6, 1.25, z * 0.073 - 0.066 - o * 0.7], [x * 0.112 + wave * 2.4, lerp(1.25, len, 0.55), z * 0.06 - 0.088 - o * 0.6], [x * 0.1 - wave * 2.6 + (k % 2 ? 0.012 : -0.012), len, z * 0.045 - 0.1 - o * 0.4 - r * 0.02],
+    ], { width: width * (1.12 + r * 0.42), thick: 0.42, root: r > 0.6 ? light : hair, tip, away: p => [0, Math.min(p[1], CROWN[1]), Math.min(0, p[2] + 0.1)], n: 30, w: rig.backWeights(), sharp: 2.7 });
   }
 }
 // Short hair that ends around the jaw or neck. flick turns the tips out (+) or in (-)
@@ -128,17 +128,18 @@ export function shortHair(m, { hair, light, tip }, { spread = 250, low = 1.5, fl
 // rows: [azimuth, elevation, azimuth and elevation of the tip, width, lift]
 export function fringe(m, { hair, light }, part, rows) {
   for (const [az, el, tipAz, tipEl, width, lift] of rows) {
-    m.lock([scalp(lerp(part, az, 0.25), 80, 0.01), scalp(lerp(part, az, 0.8), 58, lift), scalp(az, el - 4, lift + 0.002), scalp(lerp(az, tipAz, 0.6), lerp(el, tipEl, 0.6), lift * 0.8), scalp(tipAz, tipEl, 0.011)],
-      { width, thick: 0.36, root: hair, tip: light, away, n: 16, w: rigid, sharp: 2.6 });
+    m.lock([scalp(lerp(part, az, 0.25), 80, 0.01), scalp(lerp(part, az, 0.8), 58, lift), scalp(az, el - 4, lift + 0.002), scalp(lerp(az, tipAz, 0.6), lerp(el, tipEl - 5, 0.6), lift * 0.85), scalp(tipAz, tipEl - 5, 0.012)],
+      { width: width * 1.08, thick: 0.4, root: hair, tip: light, away, n: 20, w: rigid, sharp: 2.3 });
   }
 }
 // Locks framing the face, falling over the collarbones
 export function faceLocks(m, rig, { hair, light, tip }) {
   for (const s of [1, -1]) {
     const w = rig.frontWeights(s);
-    m.lock([scalp(s * 46, 62, 0.011), scalp(s * 70, 36, 0.013), scalp(s * 78, 4, 0.011), [s * 0.09, 1.52, 0.052], [s * 0.1, 1.43, 0.074], [s * 0.091, 1.35, 0.108], [s * 0.1, 1.255, 0.12]], { width: 0.0205, thick: 0.45, root: hair, tip, away: side, n: 26, w, sharp: 3 });
-    m.lock([scalp(s * 62, 58, 0.011), scalp(s * 88, 30, 0.013), scalp(s * 93, 0, 0.012), [s * 0.1, 1.51, 0.022], [s * 0.112, 1.43, 0.04], [s * 0.106, 1.36, 0.076], [s * 0.114, 1.3, 0.088]], { width: 0.019, thick: 0.45, root: light, tip, away: side, n: 24, w, sharp: 3 });
-    m.lock([scalp(s * 58, 40, 0.014), scalp(s * 67, 16, 0.016), scalp(s * 65, -14, 0.011), [s * 0.079, 1.525, 0.066], [s * 0.074, 1.475, 0.078]], { width: 0.0105, thick: 0.5, root: hair, tip, away: side, n: 16, w: p => { const h = smooth(1.49, 1.57, p[1]); return [B.head, h, rig.by[`front${s}`].first, 1 - h]; } });
+    m.lock([scalp(s * 46, 62, 0.011), scalp(s * 70, 36, 0.013), scalp(s * 78, 4, 0.011), [s * 0.09, 1.52, 0.052], [s * 0.1, 1.43, 0.074], [s * 0.091, 1.35, 0.108], [s * 0.104, 1.255, 0.116]], { width: 0.0245, thick: 0.42, root: hair, tip, away: side, n: 30, w, sharp: 2.6 });
+    m.lock([scalp(s * 50, 58, 0.014), scalp(s * 73, 32, 0.017), scalp(s * 80, 0, 0.015), [s * 0.094, 1.515, 0.05], [s * 0.1, 1.44, 0.07], [s * 0.086, 1.385, 0.1]], { width: 0.0125, thick: 0.5, root: light, tip, away: side, n: 24, w, sharp: 2.4 });
+    m.lock([scalp(s * 62, 58, 0.011), scalp(s * 88, 30, 0.013), scalp(s * 93, 0, 0.012), [s * 0.1, 1.51, 0.022], [s * 0.112, 1.43, 0.04], [s * 0.106, 1.36, 0.076], [s * 0.122, 1.3, 0.084]], { width: 0.024, thick: 0.42, root: light, tip, away: side, n: 28, w, sharp: 2.6 });
+    m.lock([scalp(s * 58, 40, 0.014), scalp(s * 67, 16, 0.016), scalp(s * 65, -14, 0.011), [s * 0.079, 1.525, 0.066], [s * 0.074, 1.475, 0.078]], { width: 0.013, thick: 0.5, root: hair, tip, away: side, n: 18, w: p => { const h = smooth(1.49, 1.57, p[1]); return [B.head, h, rig.by[`front${s}`].first, 1 - h]; } });
   }
 }
 // Hair in front of the ears that ends at the jaw
@@ -187,12 +188,12 @@ export function gem(m, p, r, color, w, mat = MAT.GEM, cell = Math.min(...r) * 0.
 export const turn = u => Math.abs(((u + 0.5) % 1) - 0.5) * 360; // 0 at the front, 180 at the back
 const LOW = [0, 0.98, -0.006], HIGH = [0, 1.45, -0.012];
 export const level = y => (y - LOW[1]) / (HIGH[1] - LOW[1]);
-export const blouse = (m, color, from = 1.26) => m.wrap(torso, [0, from, -0.009], HIGH, { off: 0.0035, nu: 48, nv: from < 1.1 ? 34 : 18, color, w: W.torso });
+export const blouse = (m, color, from = 1.26) => m.wrap(torso, [0, from, -0.009], HIGH, { off: 0.0035, nu: 56, nv: from < 1.1 ? 38 : 20, color, w: W.torso });
 // Fitted bodice with trimmed edge; `panel` is a strip down the front, as a share of the way around
 export function bodice(m, { main, trim, inner }, edge, { panel = 0.045, seam = 0.012, off = 0.0105 } = {}) {
   const a = panel, b = panel + seam, us = Array.from({ length: 49 }, (_, i) => i / 48).concat(panel ? [a, a + 0.0001, b, b + 0.0001, 1 - b - 0.0001, 1 - b, 1 - a - 0.0001, 1 - a] : []).sort((x, y) => x - y);
   m.wrap(torso, LOW, HIGH, {
-    off: (u, v) => off - 0.003 * smooth(0.96, 1, v), to: u => level(edge(turn(u))), us, vs: [0, 0.12, 0.24, 0.36, 0.48, 0.6, 0.72, 0.84, 0.93, 0.955, 0.9551, 1], thick: 0.006, w: W.torso,
+    off: (u, v) => off - 0.003 * smooth(0.96, 1, v), to: u => level(edge(turn(u))), us, vs: [...Array.from({ length: 27 }, (_, i) => i / 28), 0.955, 0.9551, 1], thick: 0.006, w: W.torso,
     color: (u, v) => { const q = Math.min(u, 1 - u); return v > 0.955 ? trim : panel && q <= a + 0.00005 ? inner : panel && q < b + 0.00005 ? trim : main; },
   });
 }
@@ -232,18 +233,24 @@ export function belt(m, { main, trim }, { y = 1.032, tall = 0.04, off = 0.017, b
   const z = reach(torso, [0, y, 0], [0, 0, 1], 0, 0.2) + off + 0.002;
   if (buckle) m.solid(p => { const q = Math.hypot(p[0], (p[1] - y) * 1.15); return Math.max(Math.abs(q - 0.022) - 0.0055, Math.abs(p[2] - z) - 0.005); }, [-0.034, y - 0.034, z - 0.012], [0.034, y + 0.034, z + 0.012], 0.0028, { color: trim, mat: MAT.METAL, w: W.torso });
 }
+// Cloth over the top of both shoulders, between collar and sleeve
+export function yoke(m, color, off = 0.012) {
+  for (const s of [1, -1]) m.solid(p => Math.max(torso(p) - off, 0.052 - s * p[0], s * p[0] - 0.15, 1.35 - p[1]), [Math.min(s * 0.045, s * 0.157), 1.34, -0.09], [Math.max(s * 0.045, s * 0.157), 1.46, 0.08], 0.0055, { color, mat: MAT.CLOTH, w: W.torso });
+}
 const WAIST = 1.03;
+// The surface of a skirt: a is the angle around the body, v runs from the waist to the hem
+export const skirtAt = ({ hem, flare, off, pleats = 20, fold = 0.085, power = 0.8 }) => (a, v, lift = 0) => {
+  const y = lerp(WAIST - 0.005, hem(a), v), d = [sin(a), 0, cos(a)], r0 = reach(torso, [0, WAIST, -0.004], d, 0, 0.3) + off, body = reach(torso, [0, Math.max(0.9, y), -0.004], d, 0, 0.3) + off, r = Math.max(body, r0 + flare * v ** power) * (1 + fold * v * cos(a * pleats)) + lift;
+  return [d[0] * r, y, -0.004 + d[2] * r];
+};
 // hem(a): height of the edge around the body; `open` leaves a slit of that many radians at angle `at`
-export function skirt(m, rig, { main, trim, inner }, { hem, flare, off, pleats = 20, fold = 0.085, power = 0.8, open = 0, at = 0, rows = [0, 0.08, 0.18, 0.3, 0.42, 0.54, 0.66, 0.78, 0.88, 0.881, 0.915, 0.9151, 0.95, 0.9501, 1], shade }) {
+export function skirt(m, rig, { main, trim, inner }, { open = 0, at = 0, rows = [0, 0.08, 0.18, 0.3, 0.42, 0.54, 0.66, 0.78, 0.88, 0.881, 0.915, 0.9151, 0.95, 0.9501, 1], shade, ...cut }) {
+  const at3 = skirtAt(cut);
   const angle = u => (open ? at + open / 2 + u * (PI * 2 - open) : u * PI * 2);
   m.sheet({
     nu: 96, closed: !open, thick: 0.004, lining: inner, vs: rows, ref: open ? [0, 0.9, 0] : undefined,
     color: (u, v) => ((v > 0.88 && v < 0.9151) || v > 0.95 ? trim : shade ? shade(v) : main),
-    f: (u, v) => {
-      const a = angle(u), y = lerp(WAIST - 0.005, hem(a), v), d = [sin(a), 0, cos(a)];
-      const r0 = reach(torso, [0, WAIST, -0.004], d, 0, 0.3) + off, body = reach(torso, [0, Math.max(0.9, y), -0.004], d, 0, 0.3) + off, r = Math.max(body, r0 + flare * v ** power) * (1 + fold * v * cos(a * pleats));
-      return [d[0] * r, y, -0.004 + d[2] * r];
-    },
+    f: (u, v) => at3(angle(u), v),
     w: (p, u) => rig.skirtWeights(angle(u) / (PI * 2), p[1]),
   });
 }
@@ -251,11 +258,11 @@ export function skirt(m, rig, { main, trim, inner }, { hem, flare, off, pleats =
 // ---------- Limbs; s is +1 for her left ----------
 
 const limb = s => { const a0 = shoulder(s), d = armDir(s); return { f: arm(s), pt: t => add(a0, d, t), w: W.arm(s), a0 }; };
-export function puff(m, s, { main, inner }, { size = 0.021, to = 0.135 } = {}) {
+export function puff(m, s, { main, inner }, { size = 0.017, to = 0.135 } = {}) {
   const { f, pt, w, a0 } = limb(s);
-  m.wrap(p => Math.min(f(p), cone(p, add(a0, [-s * 0.03, 0.006, 0]), a0, 0.045, 0.045)), pt(-0.045), pt(to), {
-    nu: 40, nv: 16, max: 0.14, w, color: main, thick: 0.004, lining: inner,
-    off: (u, v) => 0.004 + size * sin(PI * clamp(v * 0.93 + 0.04)) ** 0.7 * (1 + 0.1 * cos(u * PI * 24) * v),
+  m.wrap(p => Math.min(f(p), cone(p, add(a0, [-s * 0.045, 0.004, 0]), a0, 0.036, 0.036)), pt(-0.03), pt(to), {
+    nu: 40, nv: 20, max: 0.14, w, color: main, thick: 0.004, lining: inner,
+    off: (u, v) => 0.004 - 0.02 * smooth(0.16, 0, v) + size * sin(PI * clamp(v * 0.93 + 0.04)) ** 0.7 * (1 + 0.1 * cos(u * PI * 24) * v),
   });
 }
 export function armband(m, s, { main, trim }, from = 0.125, to = 0.148) { const { f, pt, w } = limb(s); m.wrap(f, pt(from), pt(to), { off: 0.007, thick: 0.004, vs: [0, 0.3, 0.301, 0.7, 0.701, 1], color: (u, v) => (v <= 0.3 || v >= 0.701 ? trim : main), w, max: 0.1 }); }
@@ -270,8 +277,8 @@ export function bracer(m, s, { main, trim }, from = 0.335, to = 0.445) {
 // A sleeve of any cut: off(v) is its distance from the arm
 export function sleeve(m, s, { main, trim, inner }, { from, to, off, edge = 0.93, wave = 0, waves = 8 }) {
   const { f, pt, w, a0 } = limb(s);
-  m.wrap(from < 0 ? p => Math.min(f(p), cone(p, add(a0, [-s * 0.03, 0.006, 0]), a0, 0.045, 0.045)) : f, pt(from), pt(to), {
-    nu: 40, max: 0.14, w, thick: 0.004, lining: inner, vs: [0, 0.07, 0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, edge, edge + 0.0001, 1], color: (u, v) => (v > edge ? trim : main), off: (u, v) => off(v) * (1 + wave * v * cos(u * PI * 2 * waves)),
+  m.wrap(from < 0 ? p => Math.min(f(p), cone(p, add(a0, [-s * 0.045, 0.004, 0]), a0, 0.036, 0.036)) : f, pt(from < 0 ? from + 0.015 : from), pt(to), {
+    nu: 40, max: 0.14, w, thick: 0.004, lining: inner, vs: [0, 0.035, 0.07, 0.11, 0.15, 0.2, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, edge, edge + 0.0001, 1], color: (u, v) => (v > edge ? trim : main), off: (u, v) => (from < 0 ? -0.02 * smooth(0.16, 0, v) : 0) + off(v) * (1 + wave * v * cos(u * PI * 2 * waves)),
   });
 }
 
@@ -287,10 +294,67 @@ export function boot(m, s, { main, trim, cuff, sole }, { top = 0.435, strap = tr
   if (strap) m.wrap(l, HIP(s), ANKLE(s), { from: down(0.135), to: down(0.112), off: 0.016, max: 0.16, thick: 0.004, vs: [0, 1], color: trim, mat: MAT.METAL, w });
 }
 export function shoe(m, s, { main, sole }) {
-  const x = s * 0.073, w = W.bone(s > 0 ? 'footL' : 'footR');
-  const f = p => Math.max(smin(smin(cone(p, [x, 0.052, -0.032], [x + s * 0.004, 0.034, 0.088], 0.036, 0.026), cone(p, [x + s * 0.004, 0.032, 0.085], [x, 0.03, 0.122], 0.027, 0.016), 0.03), cone(p, [x, 0.1, -0.02], [x, 0.05, -0.02], 0.037, 0.036), 0.03), 0.016 - p[1]);
-  m.solid(f, [x - 0.06, 0, -0.09], [x + 0.06, 0.15, 0.16], 0.0055, { color: main, mat: MAT.LEATHER, w });
-  m.solid(p => { const q = f([p[0], Math.max(0.03, p[1]), p[2]]) - 0.004, arch = p[1] < 0.011 ? 0.012 - Math.abs(p[2] - 0.0) : -1; return Math.max(q, p[1] - 0.021, 0.0005 - p[1], arch); }, [x - 0.06, -0.008, -0.09], [x + 0.06, 0.03, 0.16], 0.0055, { color: sole, mat: MAT.LEATHER, w });
+  // The foot slopes down from the heel to the ball; the heel itself is a small tapered block
+  const x = s * 0.073, w = W.bone(s > 0 ? 'footL' : 'footR'), H = stature.heel, wide = 1 + stature.broad * 0.15, rise = z => 0.009 + H * smooth(0.062, -0.012, z);
+  const f = p => { const q = [x + (p[0] - x) / wide, p[1], p[2]]; return Math.max(smin(smin(cone(q, [x, 0.036 + H, -0.034], [x + s * 0.004, 0.032, 0.084], 0.0295, 0.0235), cone(q, [x + s * 0.004, 0.03, 0.08], [x, 0.021, 0.128], 0.0235, 0.0105), 0.025), cone(q, [x, 0.11, -0.02], [x, 0.05 + H * 0.6, -0.024], 0.0305, 0.031), 0.03), rise(p[2]) - p[1]); };
+  m.solid(f, [x - 0.06, 0, -0.09], [x + 0.06, 0.15, 0.16], 0.0046, { color: main, mat: MAT.LEATHER, w });
+  m.solid(p => { const y = rise(p[2]), q = f([p[0], Math.max(y + 0.012, p[1]), p[2]]) - 0.0032, plate = Math.max(q, p[1] - y - 0.003, y - 0.0085 - p[1]), k = clamp(p[1] / (y + 0.004)), heel = Math.max(q, Math.hypot((p[0] - x) / wide, p[2] + 0.038) - lerp(0.0165, 0.029, k), p[1] - y); return Math.max(Math.min(plate, heel), 0.0005 - p[1]); }, [x - 0.06, -0.008, -0.09], [x + 0.06, 0.055, 0.16], 0.0042, { color: sole, mat: MAT.LEATHER, w });
 }
 // A band around the thigh or shin between two heights
 export const legband = (m, s, color, y0, y1, off = 0.008, mat = MAT.LEATHER) => m.wrap(leg(s), HIP(s), ANKLE(s), { from: down(y0), to: down(y1), off, max: 0.16, thick: 0.004, vs: [0, 1], color, mat, w: W.leg(s) });
+
+// ---------- Ornaments ----------
+
+// A scroll of fine metal; place(x, y) turns metres on the cloth into a point just above it
+export function scroll(m, place, w, color, { size = 0.03, flip = 1, width = 0.0024, mat = MAT.METAL } = {}) {
+  const curl = (x0, y0, r, from, turns, dir) => Array.from({ length: 7 }, (_, i) => { const t = i / 6, a = from + dir * turns * t, q = r * (1 - 0.72 * t); return place(flip * (x0 + cos(a) * q), y0 + sin(a) * q); });
+  const under = p => add(p, norm([p[0], 0, p[2]]), -0.05), o = { width, thick: 0.75, root: color, tip: color, away: under, blunt: 0.35, sharp: 7, mat, w };
+  m.lock(curl(size * 0.45, size * 0.35, size * 0.5, PI * 1.25, 4.6, 1), { ...o, n: 18 });
+  m.lock(curl(size * 1.15, size * -0.05, size * 0.36, PI * 0.9, 4.4, -1), { ...o, n: 16 });
+  m.lock([place(0, 0), place(flip * size * 0.5, -size * 0.3), place(flip * size * 1.1, -size * 0.42), place(flip * size * 1.85, -size * 0.12)], { ...o, n: 12, sharp: 3 });
+  m.lock([place(flip * size * 0.1, size * 0.1), place(flip * size * -0.02, size * 0.55), place(flip * size * 0.1, size * 1.05)], { ...o, width: width * 1.5, n: 8, sharp: 2.4 });
+}
+// Pairs of scrolls around the hem of a skirt, each with a small stone between them. cut: the measures the skirt was made with
+export function hemwork(m, rig, cut, angles, { metal, gem: stone }, { size = 0.03, at = 0.72 } = {}) {
+  const f = skirtAt(cut), w = p => rig.skirtWeights(Math.atan2(p[0], p[2] + 0.004) / (PI * 2), p[1]);
+  for (const a of angles) {
+    const c = f(a, at), r = Math.hypot(c[0], c[2]), tall = WAIST - cut.hem(a), place = (x, y) => f(a + x / r, at - y / tall, 0.0045);
+    for (const flip of [1, -1]) scroll(m, (x, y) => place(x + flip * 0.006, y), w, metal, { size, flip });
+    gem(m, place(0, 0.004), [0.0062, 0.0085, 0.0062], stone, w);
+  }
+}
+// Pointed panels that hang from the belt over a skirt
+export function petals(m, rig, { main, trim, lining }, cut, list, { sharp = 1, rim = 0.09 } = {}) {
+  const f = skirtAt(cut);
+  list.forEach(([a0, wide, long], k) => m.sheet({
+    us: [0, rim, rim + 0.0001, 0.3, 0.5, 0.7, 1 - rim - 0.0001, 1 - rim, 1], vs: [0, 0.1, 0.22, 0.34, 0.46, 0.58, 0.7, 0.8, 0.88, 0.94, 1], thick: 0.004, lining, ref: [0, 0.85, 0],
+    color: (u, v) => (u <= rim || u >= 1 - rim ? trim : main.map((c, i) => c * lerp(1, 0.78, v))),
+    f: (u, v) => { const q = u * 2 - 1, half = wide * (0.62 + 0.38 * sin(PI * Math.min(1, v * 0.9 + 0.1))) * (1 - smooth(0.55, 1, v) ** sharp * 0.98), a = a0 + q * half, y = long * v; return f(a, clamp(y / (WAIST - cut.hem(a))), 0.007 + 0.0025 * (k % 2) + 0.014 * v + 0.006 * (1 - q * q)); },
+    w: p => rig.skirtWeights(Math.atan2(p[0], p[2] + 0.004) / (PI * 2), p[1]),
+  }));
+}
+// Scrolls on the chest, mirrored
+export function chestwork(m, metal, { x = 0.03, y = 1.15, off = 0.017, size = 0.024 } = {}) {
+  for (const flip of [1, -1]) scroll(m, (a, b) => chest(flip * x + a, y + b, off), W.torso, metal, { size, flip, width: 0.0021 });
+}
+// Metal plate with a ridge on the front of a boot, and a scroll below it
+export function greave(m, s, { metal, gem: stone, main }, { top = 0.45, low = 0.3, off = 0.02 } = {}) {
+  const l = leg(s), w = W.leg(s), at = (a, y, o) => { const c = [s * 0.077, y, lerp(-0.012, 0.004, smooth(0.15, 0.5, y))], d = [sin(a), 0, cos(a)]; return add(c, d, reach(l, c, d, 0, 0.16) + o); };
+  m.sheet({
+    us: [0, 0.1, 0.1001, 0.3, 0.5, 0.7, 0.8999, 0.9, 1], nv: 12, thick: 0.004, mat: MAT.METAL, w, ref: [s * 0.077, 0.4, -0.05], color: u => (u <= 0.1 || u >= 0.9 ? metal : main),
+    f: (u, v) => { const q = u * 2 - 1, half = 1.05 * (0.35 + 0.65 * sin(PI * lerp(0.28, 1, v) ** 0.9)) * (v > 0.98 ? 0.1 : 1); return at(q * half, lerp(top + 0.022 * (1 - q * q), low, v), off + 0.006 * (1 - Math.abs(q)) - 0.004 * v); },
+  });
+  gem(m, at(0, lerp(top, low, 0.2), off + 0.006), [0.0085, 0.011, 0.0065], stone, w);
+}
+// Straps around the thigh with a stone at the side
+export function garter(m, s, { main, metal, gem: stone }, y = 0.67) {
+  const l = leg(s), w = W.leg(s);
+  legband(m, s, main, y + 0.012, y - 0.012, 0.006); legband(m, s, metal, y + 0.016, y + 0.012, 0.0075, MAT.METAL); legband(m, s, metal, y - 0.012, y - 0.016, 0.0075, MAT.METAL);
+  const a = s * 0.55, c = [s * 0.082, y, 0.004], d = [sin(a), 0, cos(a)], p = add(c, d, reach(l, c, d, 0, 0.16) + 0.01);
+  gem(m, p, [0.011, 0.011, 0.008], metal, w, MAT.METAL); gem(m, add(p, d, 0.004), [0.007, 0.007, 0.006], stone, w);
+}
+export function earring(m, s, metal, stone, long = 0.03) {
+  const p = [s * 0.0885, 1.572, 0.004]; gem(m, p, [0.004, 0.004, 0.004], metal, rigid, MAT.METAL);
+  m.lock([p, add(p, [s * 0.002, -long * 0.5, 0]), add(p, [s * 0.002, -long, 0])], { width: 0.0016, thick: 1, root: metal, tip: metal, away: () => CROWN, n: 5, blunt: 1, sharp: 30, mat: MAT.METAL, w: rigid });
+  gem(m, add(p, [s * 0.002, -long - 0.006, 0]), [0.0048, 0.0085, 0.0048], stone, rigid);
+}

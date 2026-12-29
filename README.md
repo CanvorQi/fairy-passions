@@ -1,6 +1,6 @@
 # Fairy Passions
 
-**Version 0.5 (The Name of the Wind)** by Bihune Games
+**Version 0.6 (The Name of the Wind)** by Bihune Games
 
 An open-world adventure for the browser. The wind has stopped on Aurel Isle, and Liora, Warden of the First Wind, goes out to bring back the twelve lights that kept it blowing. The trail leads across the strait, to a coast where it snows in summer.
 
@@ -68,11 +68,12 @@ Double-click `play.bat`, or run `npx serve`. Opening `index.html` directly will 
 ## Where things are
 
 - `js/world.js`: terrain, places, collisions; `js/scenery.js` builds the matching meshes and textures
-- `js/player.js`: movement rules; `js/actor.js`: poses, leg and arm IK, springy hair and cloth
+- `js/player.js`: movement rules; `js/actor.js`: poses, leg and arm IK, springy hair, cloth and body
 - `js/combat.js`: all rules of a fight, enemies and camps, without drawing; `js/moves.js`: timing and poses of attacks
 - `js/cast.js`: numbers and texts of the characters; one file for each of them, such as `js/liora.js`: how she looks
-- `js/sculpt.js`: modelling tools (distance shapes, fitted cloth, locks of hair); `js/body.js`: the body all characters share; `js/wardrobe.js`: hair and clothes to reuse; `js/face.js` paints the faces
+- `js/sculpt.js`: modelling tools (distance shapes, fitted cloth, locks of hair); `js/body.js`: the body all characters share; `js/wardrobe.js`: hair and clothes to reuse; `js/face.js` paints the faces; `js/soft.js`: the soft parts of the body that swing on springs
 - `js/weapons.js`, `js/creatures.js`: weapon and enemy models; `js/builder.js` makes all models in workers, `js/figures.js` keeps them
+- `js/music.js`: the five pieces of music as notes, and which one plays when; `js/audio.js` plays them and makes every other sound
 - `js/effects.js`: slashes, sparks, numbers and health bars
 - `js/shaders.js`, `js/gl.js`: drawing; `js/daylight.js`: colours over the day
 - `js/places.js`: where everything in town and on the island stands; `js/town.js`: its models; `js/things.js`: what one can touch, people and hens

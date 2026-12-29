@@ -7,7 +7,7 @@ import { CROWN, Rig, rigid, scalp } from './wardrobe.js';
 
 export const look = {
   skin: '#f1d2bb', blush: '#e0857c', eye: '#3f9a8a', eyeLight: '#d6f7c8', eyeDark: '#143f45', lash: '#2b1c33', crease: '#a86a6caa',
-  brow: '#a58b5e', lip: '#a93a5c', mouth: '#6d2440',
+  brow: '#a58b5e', lip: '#a93a5c', mouth: '#6d2440', tilt: 0.06, eyeH: 0.95, arch: 0.0018, smile: 1.6, mouthW: 1.08,
 };
 const HAIR = { hair: hex('#e6d3a4'), deep: hex('#b99d6c'), tip: hex('#b78be0'), light: hex('#f4e8c6') };
 const AUBER = hex('#4a2458'), DEEP = hex('#2c1538'), LILAC = hex('#a07ac8'), GOLD = hex('#e6b850'), CREAM = hex('#f0e4d2'), BLACK = hex('#221a2a'), GEM = hex('#d9a8ff');
@@ -42,6 +42,7 @@ function addHat(m) {
 }
 
 function addClothes(m) {
+  wear.yoke(m, AUBER, 0.012);
   wear.blouse(m, CREAM, 1.2);
   wear.bodice(m, { main: AUBER, trim: GOLD, inner: DEEP }, t => 1.265 + 0.03 * smooth(8, 40, t) + 0.09 * smooth(50, 120, t), { panel: 0.05, seam: 0.009, off: 0.011 });
   for (let k = 0; k < 4; k++) for (const s of [1, -1]) { const y = 1.085 + k * 0.042; m.lock([wear.chest(-0.026 * s, y, 0.016), wear.chest(0, y + 0.012, 0.019), wear.chest(0.026 * s, y + 0.024, 0.016)], { width: 0.0032, thick: 1, root: GOLD, tip: GOLD, away: p => [p[0], p[1], p[2] - 1], n: 6, blunt: 1, sharp: 40, mat: MAT.METAL, w: p => [B.spine, 1 - smooth(1.1, 1.24, p[1]), B.chest, smooth(1.1, 1.24, p[1])] }); }
@@ -55,7 +56,7 @@ function addClothes(m) {
   wear.gem(m, drop, [0.015, 0.018, 0.008], GOLD, () => [B.chest, 1], MAT.METAL); wear.gem(m, add(drop, [0, 0, 0.005]), [0.0098, 0.0125, 0.007], GEM, () => [B.chest, 1]);
   wear.belt(m, { main: BLACK, trim: GOLD }, { off: 0.018, tall: 0.05 });
   // Gown: lilac within, open over her left leg
-  wear.skirt(m, rig, { main: LILAC, trim: CREAM, inner: LILAC }, { hem: a => 0.36 - 0.12 * (0.5 - 0.5 * Math.cos(a - 0.5)), flare: 0.13, off: 0.007, pleats: 20, fold: 0.06, open: 0.35, at: 0.5, shade: v => LILAC.map((c, k) => lerp(c, DEEP[k], 0.45 * v)) });
+  wear.skirt(m, rig, { main: LILAC, trim: CREAM, inner: LILAC }, { hem: a => 0.36 - 0.12 * (0.5 - 0.5 * Math.cos(a - 0.5)), flare: 0.13, off: 0.007, pleats: 20, fold: 0.06, shade: v => LILAC.map((c, k) => lerp(c, DEEP[k], 0.45 * v)) });
   wear.skirt(m, rig, { main: AUBER, trim: GOLD, inner: LILAC }, { hem: a => 0.2 + 0.014 * Math.cos(a * 7), flare: 0.215, off: 0.018, pleats: 14, fold: 0.06, open: 1.0, at: 0.5, shade: v => AUBER.map((c, k) => lerp(c, DEEP[k], v)) });
   // Chains over the hip with small charms
   for (const [a0, a1, sag] of [[-1.5, -0.1, 0.07], [-1.3, -0.25, 0.115]]) for (let k = 0; k <= 16; k++) { const t = k / 16, a = lerp(a0, a1, t), y = 1.012 - sag * Math.sin(t * Math.PI); wear.gem(m, [Math.sin(a) * (0.165 + sag * 0.35), y, Math.cos(a) * (0.125 + sag * 0.35)], Array(3).fill(k === 8 ? 0.0085 : 0.0042), k === 8 ? GEM : GOLD, () => [B.hips, 1], k === 8 ? MAT.GEM : MAT.METAL); }
@@ -65,6 +66,11 @@ function addClothes(m) {
     wear.tights(m, s, BLACK); wear.shoe(m, s, { main: AUBER, sole: GOLD }); wear.legband(m, s, GOLD, 0.14, 0.122, 0.007, MAT.METAL); if (s > 0) wear.legband(m, s, LILAC, 0.665, 0.64, 0.006);
   }
   addHands(m, BLACK, MAT.LEATHER, 0.0012);
+  // Night-dark panels and a border of gold scrolls
+  const over = { hem: a => 0.2 + 0.014 * Math.cos(a * 7), flare: 0.215, off: 0.018, pleats: 14, fold: 0.06 }, fine = { metal: GOLD, gem: GEM };
+  wear.petals(m, rig, { main: DEEP, trim: GOLD, lining: LILAC }, over, [[1.4, 0.32, 0.3], [2.2, 0.34, 0.42], [-2.2, 0.34, 0.42], [-1.4, 0.32, 0.3], [Math.PI, 0.3, 0.5]], { sharp: 0.9, rim: 0.06 });
+  wear.hemwork(m, rig, over, [-0.25, -0.9, 1.3, -1.55, 2.0, -2.2, 2.7, -2.85], fine, { size: 0.036, at: 0.79 }); wear.chestwork(m, GOLD, { x: 0.05, y: 1.14 });
+  for (const s of [1, -1]) wear.earring(m, s, GOLD, GEM, 0.034);
 }
 
 export const sheath = { bone: 'hips', at: [0.215, 0.92, -0.02], dir: norm([0.12, 1, -0.05]), front: norm([1, 0, 0.15]) };

@@ -9,6 +9,7 @@ import * as odile from './odile.js';
 import * as brisa from './brisa.js';
 import * as nerys from './nerys.js';
 import * as isolde from './isolde.js';
+import { soften, softParts } from './soft.js';
 
 // model: her own shape of the weapon class. meet.quest: she joins once that quest is done
 export const CAST = {
@@ -92,6 +93,12 @@ export const CAST = {
     meet: { x: -96, z: -34, yaw: 0.7, place: 'the western cliffs', quest: 'debt' },
   },
 };
+// Everyone in the cast has a body that gives a little; its springs are the last bones of the rig
+for (const who of Object.values(CAST)) {
+  const { build, rig } = who, first = rig.count;
+  rig.soft = softParts(); rig.count += rig.soft.length;
+  who.build = () => { const made = build(); soften(made.data, rig.soft, first); return made; };
+}
 export const IDS = ['liora', 'fenna', 'seraphine', 'maren', 'yselle', 'raika', 'odile', 'brisa', 'nerys', 'isolde'];
 export const PARTY = 4; // how many travel together
 export const COLORS = { Gale: '#7ff0c6', Ember: '#ff8a4c', Tide: '#5cc4ff', Bloom: '#a8e05a', Frost: '#bfe9ff', Storm: '#c79bff', Physical: '#ffffff' };
